@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+
+    <title>Pila – Controle Financeiro Pessoal, Orçamento e IA</title>
+    <meta
+      name="description"
+      content="Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila."
+    />
+    <meta
+      name="keywords"
+      content="controle financeiro pessoal, organizador financeiro, app de finanças, orçamento mensal, controle de gastos, cofrinho metas, Pila, Pila IA"
+    />
+    <meta name="author" content="Pila (@nevascaaw)" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+
+    <meta name="application-name" content="Pila" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="msapplication-TileColor" content="#09090b" />
+    <meta name="msapplication-navbutton-color" content="#09090b" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Pila" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon.png" />
+
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
+
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pila" />
+    <meta property="og:url" id="og-url-meta" content="/" />
+    <meta property="og:title" content="Pila – Controle Financeiro Pessoal, Orçamento e IA" />
+    <meta
+      property="og:description"
+      content="Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila."
+    />
+    <meta property="og:image" id="og-image-meta" content="/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Pila – Aplicativo minimalista de controle financeiro pessoal com orçamento, metas e IA"
+    />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Pila – Controle Financeiro Pessoal, Orçamento e IA" />
+    <meta
+      name="twitter:description"
+      content="Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila."
+    />
+    <meta name="twitter:image" id="twitter-image-meta" content="/og-image.png" />
+    <meta name="twitter:image:alt" content="Pila – Controle Financeiro Pessoal, Orçamento e IA" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Pila",
+        "alternateName": "Pila – Controle Financeiro Pessoal",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web, Android, iOS",
+        "browserRequirements": "Requires JavaScript",
+        "inLanguage": "pt-BR",
+        "isAccessibleForFree": true,
+        "description": "Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila.",
+        "image": "/og-image.png",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        },
+        "featureList": [
+          "Orçamento mensal por categorias",
+          "Cofrinhos e metas financeiras",
+          "Ritmo diário de gastos",
+          "Lançamento de extratos e comprovantes com Pila IA",
+          "Calendário financeiro interativo",
+          "Modo privacidade e funcionamento offline"
+        ],
+        "author": {
+          "@type": "Person",
+          "name": "@nevascaaw",
+          "url": "https://www.instagram.com/nevascaaw/"
+        }
+      }
+    </script>
+
+    <script>
+      (function () {
+        try {
+          var currentUrl = window.location.origin + window.location.pathname;
+          var canonical = document.createElement('link');
+          canonical.setAttribute('rel', 'canonical');
+          canonical.setAttribute('href', currentUrl);
+          document.head.appendChild(canonical);
+          var ogUrl = document.getElementById('og-url-meta');
+          var ogImg = document.getElementById('og-image-meta');
+          var twImg = document.getElementById('twitter-image-meta');
+          if (ogUrl) ogUrl.setAttribute('content', currentUrl);
+          if (ogImg) ogImg.setAttribute('content', window.location.origin + '/og-image.png');
+          if (twImg) twImg.setAttribute('content', window.location.origin + '/og-image.png');
+        } catch (e) {}
+
+        try {
+          var theme = localStorage.getItem('sempila_theme');
+          if (theme === 'light') {
+            document.documentElement.classList.remove('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#fafafa');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Unbounded:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

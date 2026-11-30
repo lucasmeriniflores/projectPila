@@ -1,0 +1,700 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-zinc-750: #333338;
+  --color-zinc-850: #202024;
+}
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Unbounded', system-ui, -apple-system, sans-serif;
+  }
+
+  /* Global complete scrollbar removal across the whole website */
+  html, body, *, *::before, *::after {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
+  html {
+    background-color: #fafafa;
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html.dark {
+    background-color: #09090b;
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #fafafa;
+    color: #18181b;
+    -webkit-tap-highlight-color: transparent;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  html.dark body {
+    background-color: #09090b;
+    color: #f4f4f5;
+  }
+
+  h1, h2, h3, .font-display, .font-numeric {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+  }
+
+  /* Remove any default browser border/outline on images or vectors */
+  img, svg {
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    -webkit-touch-callout: none;
+  }
+
+  /* Remove default OS border, outline and focus rings from select elements on Windows/PC */
+  select {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background-color: transparent !important;
+    color-scheme: light;
+  }
+  html.dark select {
+    color-scheme: dark;
+  }
+  select::-ms-expand {
+    display: none !important;
+  }
+  select:focus,
+  select:focus-visible,
+  select:active {
+    outline: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* Cross-device date input stabilization (iOS Safari, Android, Chrome, Firefox) */
+  input[type="date"] {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    color-scheme: light;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 40px;
+    height: 40px;
+    line-height: 1.25;
+    text-align: left;
+  }
+
+  html.dark input[type="date"] {
+    color-scheme: dark;
+  }
+
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+    margin: 0;
+    padding: 0;
+    line-height: normal;
+    min-height: 1.2em;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: none;
+    cursor: pointer;
+    opacity: 0.75;
+    margin-left: auto;
+    padding-left: 4px;
+    flex-shrink: 0;
+  }
+
+  html.dark input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.85);
+    opacity: 0.8;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+  }
+
+  /* Prevent automatic zoom on iOS Safari and mobile devices when focusing inputs */
+  @media (max-width: 768px) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Keyframe animations for buttery-smooth native modal sheets */
+  @keyframes modalBackdropIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes modalBackdropOut {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sheetSlideUpMobile {
+    from {
+      transform: translateY(100%);
+      opacity: 0.8;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes sheetSlideDownMobile {
+    from {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    to {
+      transform: translateY(100%);
+      opacity: 0.7;
+    }
+  }
+
+  @keyframes sheetPopDesktop {
+    from {
+      transform: scale(0.96) translateY(12px);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1) translateY(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes sheetPopOutDesktop {
+    from {
+      transform: scale(1) translateY(0);
+      opacity: 1;
+    }
+    to {
+      transform: scale(0.95) translateY(12px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes modalPopIn {
+    from {
+      transform: scale(0.95);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes modalPopOut {
+    from {
+      transform: scale(1);
+      opacity: 1;
+    }
+    to {
+      transform: scale(0.95);
+      opacity: 0;
+    }
+  }
+
+  /* Month transition slide animations */
+  @keyframes slideInFromRight {
+    from {
+      transform: translateX(40px);
+      opacity: 0.2;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes slideInFromLeft {
+    from {
+      transform: translateX(-40px);
+      opacity: 0.2;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+
+  /* Smooth accordion reveal */
+  @keyframes accordionDown {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-modal-backdrop {
+    animation: modalBackdropIn 220ms ease-out forwards;
+  }
+
+  .animate-modal-backdrop-out {
+    animation: modalBackdropOut 200ms ease-in forwards;
+  }
+
+  .animate-modal-sheet {
+    animation: sheetSlideUpMobile 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-modal-sheet-out {
+    animation: sheetSlideDownMobile 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+
+  .animate-modal-pop {
+    animation: modalPopIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-modal-pop-out {
+    animation: modalPopOut 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+
+  .animate-slide-from-right {
+    animation: slideInFromRight 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-slide-from-left {
+    animation: slideInFromLeft 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-accordion {
+    animation: accordionDown 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  /* Smooth expandable grid accordion (both open and close) */
+  .accordion-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
+    opacity: 0;
+  }
+
+  .accordion-collapse.expanded {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .accordion-inner {
+    overflow: hidden;
+  }
+
+  @media (min-width: 640px) {
+    .animate-modal-sheet {
+      animation: sheetPopDesktop 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .animate-modal-sheet-out {
+      animation: sheetPopOutDesktop 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    }
+  }
+
+  /* Pila mascot compositor-only animations */
+  @keyframes pilaBreathe {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(0, -2px, 0) scale(1.015, 0.99);
+    }
+  }
+
+  @keyframes pilaHop {
+    0% {
+      transform: translate3d(0, 0, 0) scale(1, 1);
+    }
+    18% {
+      transform: translate3d(0, 2px, 0) scale(1.08, 0.9);
+    }
+    45% {
+      transform: translate3d(0, -8px, 0) scale(0.95, 1.07);
+    }
+    70% {
+      transform: translate3d(0, 1px, 0) scale(1.05, 0.94);
+    }
+    85% {
+      transform: translate3d(0, -2.5px, 0) scale(0.99, 1.02);
+    }
+    100% {
+      transform: translate3d(0, 0, 0) scale(1, 1);
+    }
+  }
+
+  @keyframes pilaCoinFlip {
+    0% {
+      transform: perspective(300px) rotateY(0deg) rotateZ(0deg) translate3d(0, 0, 0) scale(1, 1);
+    }
+    12% {
+      transform: perspective(300px) rotateY(20deg) rotateZ(-6deg) translate3d(0, 3px, 0) scale(1.1, 0.86);
+    }
+    36% {
+      transform: perspective(300px) rotateY(320deg) rotateZ(7deg) translate3d(0, -12px, 0) scale(0.95, 1.07);
+    }
+    62% {
+      transform: perspective(300px) rotateY(610deg) rotateZ(-5deg) translate3d(0, -7px, 0) scale(1.03, 0.99);
+    }
+    80% {
+      transform: perspective(300px) rotateY(720deg) rotateZ(2deg) translate3d(0, 2.5px, 0) scale(1.11, 0.88);
+    }
+    91% {
+      transform: perspective(300px) rotateY(720deg) rotateZ(-1deg) translate3d(0, -2px, 0) scale(0.98, 1.03);
+    }
+    100% {
+      transform: perspective(300px) rotateY(720deg) rotateZ(0deg) translate3d(0, 0, 0) scale(1, 1);
+    }
+  }
+
+  @keyframes pilaShineSweep {
+    0% {
+      transform: translateX(-110%) rotate(22deg);
+      opacity: 0;
+    }
+    30% {
+      opacity: 0.75;
+    }
+    100% {
+      transform: translateX(130%) rotate(22deg);
+      opacity: 0;
+    }
+  }
+
+  @keyframes pilaSearchScan {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    22% {
+      transform: translate3d(-4px, -1.5px, 0) rotate(-11deg);
+    }
+    50% {
+      transform: translate3d(0, -3px, 0) rotate(0deg) scale(1.02);
+    }
+    76% {
+      transform: translate3d(4px, -1.5px, 0) rotate(11deg);
+    }
+  }
+
+  @keyframes pilaEmptyWave {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(-3deg) scale(1, 1);
+    }
+    30% {
+      transform: translate3d(0, -4.5px, 0) rotate(5deg) scale(0.98, 1.03);
+    }
+    55% {
+      transform: translate3d(0, 0.5px, 0) rotate(-5deg) scale(1.03, 0.97);
+    }
+    78% {
+      transform: translate3d(0, -2.5px, 0) rotate(3deg) scale(1, 1.01);
+    }
+  }
+
+  @keyframes pilaThinkBob {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(-4deg);
+    }
+    50% {
+      transform: translate3d(0, -3.5px, 0) rotate(4deg);
+    }
+  }
+
+  @keyframes pilaFloatBadge {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(0.96);
+      opacity: 0.75;
+    }
+    50% {
+      transform: translate3d(0, -3px, 0) scale(1.06);
+      opacity: 1;
+    }
+  }
+
+  @keyframes pilaRollPeek {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    28% {
+      transform: translate3d(7px, -1px, 0) rotate(16deg);
+    }
+    55% {
+      transform: translate3d(7px, 0, 0) rotate(12deg);
+    }
+    82% {
+      transform: translate3d(-4px, -1px, 0) rotate(-10deg);
+    }
+  }
+
+  @keyframes pilaSleep {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(-6deg) scale(1, 1);
+    }
+    50% {
+      transform: translate3d(0, 1.5px, 0) rotate(-9deg) scale(1.035, 0.965);
+    }
+  }
+
+  @keyframes pilaSleepZ {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 4px, 0) scale(0.65);
+    }
+    25% {
+      opacity: 0.9;
+    }
+    75% {
+      opacity: 0.7;
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(10px, -16px, 0) scale(1.12);
+    }
+  }
+
+  @keyframes pilaConcerned {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(-4deg);
+    }
+    50% {
+      transform: translate3d(-1px, 1.5px, 0) rotate(-7deg) scale(0.99, 1.01);
+    }
+  }
+
+  @keyframes pilaHappyBob {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(1, 1);
+    }
+    45% {
+      transform: translate3d(0, -3.5px, 0) scale(1.025, 0.985);
+    }
+    70% {
+      transform: translate3d(0, 0.5px, 0) scale(1.01, 0.99);
+    }
+  }
+
+  @keyframes pilaJoyFloat {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(1, 1);
+    }
+    40% {
+      transform: translate3d(0, -4px, 0) scale(1.03, 0.985);
+    }
+    70% {
+      transform: translate3d(0, 0.5px, 0) scale(0.99, 1.015);
+    }
+  }
+
+  @keyframes pilaPanicShake {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    25% {
+      transform: translate3d(calc(var(--pila-shake-x, 1.2px) * -1), calc(var(--pila-shake-y, 0.7px) * 0.5), 0) rotate(calc(var(--pila-shake-rot, 1.8deg) * -1));
+    }
+    50% {
+      transform: translate3d(0, calc(var(--pila-shake-y, 0.7px) * -0.7), 0) rotate(0deg);
+    }
+    75% {
+      transform: translate3d(var(--pila-shake-x, 1.2px), calc(var(--pila-shake-y, 0.7px) * 0.5), 0) rotate(var(--pila-shake-rot, 1.8deg));
+    }
+  }
+
+  .pila-anim-idle {
+    animation: pilaBreathe 3.2s ease-in-out infinite;
+  }
+
+  .pila-anim-happy {
+    animation: pilaHappyBob 1.95s ease-in-out infinite;
+  }
+
+  .pila-anim-joy {
+    animation: pilaJoyFloat var(--pila-joy-dur, 1.4s) cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .pila-anim-concerned {
+    animation: pilaConcerned 2.1s ease-in-out infinite;
+  }
+
+  .pila-anim-sleep {
+    animation: pilaSleep 3.6s ease-in-out infinite;
+  }
+
+  .pila-sleep-z-1 {
+    animation: pilaSleepZ 2.6s ease-out infinite;
+  }
+
+  .pila-sleep-z-2 {
+    animation: pilaSleepZ 2.6s ease-out 0.85s infinite;
+  }
+
+  .pila-sleep-z-3 {
+    animation: pilaSleepZ 2.6s ease-out 1.7s infinite;
+  }
+
+  .pila-anim-panic {
+    animation: pilaPanicShake var(--pila-shake-dur, 420ms) ease-in-out infinite;
+  }
+
+  .pila-anim-hop {
+    animation: pilaHop 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .pila-anim-coin-flip {
+    animation: pilaCoinFlip 880ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .pila-anim-search-scan {
+    animation: pilaSearchScan 2.5s ease-in-out infinite;
+  }
+
+  .pila-anim-empty-wave {
+    animation: pilaEmptyWave 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .pila-anim-think-bob {
+    animation: pilaThinkBob 2s ease-in-out infinite;
+  }
+
+  .pila-float-badge {
+    animation: pilaFloatBadge 1.9s ease-in-out infinite;
+  }
+
+  .pila-shine-sweep {
+    animation: pilaShineSweep 680ms ease-out 120ms forwards;
+  }
+
+  .pila-anim-roll-peek {
+    animation: pilaRollPeek 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pila-anim-idle,
+    .pila-anim-happy,
+    .pila-anim-joy,
+    .pila-anim-concerned,
+    .pila-anim-sleep,
+    .pila-sleep-z-1,
+    .pila-sleep-z-2,
+    .pila-sleep-z-3,
+    .pila-anim-panic,
+    .pila-anim-hop,
+    .pila-anim-coin-flip,
+    .pila-anim-search-scan,
+    .pila-anim-empty-wave,
+    .pila-anim-think-bob,
+    .pila-float-badge,
+    .pila-shine-sweep,
+    .pila-anim-roll-peek {
+      animation: none !important;
+    }
+  }
+
+  /* When user disables animations in settings for maximum performance */
+  body.disable-animations,
+  body.disable-animations *,
+  body.disable-animations *::before,
+  body.disable-animations *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@layer components {
+  .liquid-glass-bar {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.78) 0%,
+      rgba(248, 250, 252, 0.62) 100%
+    );
+    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.06),
+      0 10px 32px rgba(15, 23, 42, 0.1),
+      0 2px 8px rgba(15, 23, 42, 0.05),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+  }
+
+  html.dark .liquid-glass-bar {
+    background: linear-gradient(
+      180deg,
+      rgba(22, 22, 26, 0.80) 0%,
+      rgba(11, 11, 14, 0.72) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.65),
+      0 2px 10px rgba(0, 0, 0, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+  }
+
+  .liquid-glass-fab {
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(244, 244, 245, 0.94) 60%,
+      rgba(228, 228, 231, 0.96) 100%
+    );
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(24, 24, 27, 0.14);
+    box-shadow:
+      0 12px 28px rgba(15, 23, 42, 0.14),
+      0 4px 10px rgba(0, 0, 0, 0.08),
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+      inset 0 -1.5px 2px rgba(24, 24, 27, 0.06);
+  }
+
+  html.dark .liquid-glass-fab {
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(244, 244, 245, 0.95) 60%,
+      rgba(228, 228, 231, 0.92) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow:
+      0 14px 32px rgba(255, 255, 255, 0.2),
+      0 4px 12px rgba(0, 0, 0, 0.6),
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+      inset 0 -1.5px 2px rgba(24, 24, 27, 0.12);
+  }
+}
