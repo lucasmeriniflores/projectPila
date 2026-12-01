@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { memo } from 'react';
+import { createPortal } from 'react-dom';
 import { RotateCcw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
@@ -13,11 +14,11 @@ interface UndoToastProps {
   onDismiss: () => void;
 }
 
-export const UndoToast: React.FC<UndoToastProps> = ({ item, onUndo, onDismiss }) => {
-  return (
+const UndoToastComponent: React.FC<UndoToastProps> = ({ item, onUndo, onDismiss }) => {
+  const content = (
     <div
       aria-live="polite"
-      className="fixed bottom-[82px] left-0 right-0 z-40 pointer-events-none px-4"
+      className="fixed bottom-[calc(max(0.85rem,calc(env(safe-area-inset-bottom)+0.45rem))+70px)] left-0 right-0 z-[60] pointer-events-none px-4"
     >
       <div className="max-w-md mx-auto flex justify-center">
         <AnimatePresence>
@@ -25,6 +26,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({ item, onUndo, onDismiss })
             <motion.div
               key={item.id}
               role="status"
+              data-testid="undo-toast"
               initial={{ opacity: 0, y: 16, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.94 }}
@@ -58,4 +60,11 @@ export const UndoToast: React.FC<UndoToastProps> = ({ item, onUndo, onDismiss })
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(content, document.body);
+  }
+  return content;
 };
+
+export const UndoToast = memo(UndoToastComponent);

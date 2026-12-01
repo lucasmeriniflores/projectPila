@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, Crown, Check, Lock, Calendar } from 'lucide-react';
 import { BadgeDefinition, UnlockedBadgeState } from '../types/profile';
 import { getBadgeTierIcon } from '../utils/badges';
@@ -38,12 +39,12 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
     return <span className="text-3xl select-none leading-none">{icon}</span>;
   };
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="badge-modal-title"
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/80 backdrop-blur-sm ${
+      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 dark:bg-black/80 backdrop-blur-sm ${
         isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
       }`}
       onClick={(e) => {
@@ -171,4 +172,9 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };

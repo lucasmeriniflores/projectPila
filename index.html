@@ -36,16 +36,18 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
 
+    <link rel="canonical" id="canonical-link" href="https://opila.com.br/" />
+
     <meta property="og:locale" content="pt_BR" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Pila" />
-    <meta property="og:url" id="og-url-meta" content="/" />
+    <meta property="og:url" id="og-url-meta" content="https://opila.com.br/" />
     <meta property="og:title" content="Pila – Controle Financeiro Pessoal, Orçamento e IA" />
     <meta
       property="og:description"
       content="Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila."
     />
-    <meta property="og:image" id="og-image-meta" content="/og-image.png" />
+    <meta property="og:image" id="og-image-meta" content="https://opila.com.br/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -60,7 +62,7 @@
       name="twitter:description"
       content="Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila."
     />
-    <meta name="twitter:image" id="twitter-image-meta" content="/og-image.png" />
+    <meta name="twitter:image" id="twitter-image-meta" content="https://opila.com.br/og-image.png" />
     <meta name="twitter:image:alt" content="Pila – Controle Financeiro Pessoal, Orçamento e IA" />
 
     <script type="application/ld+json">
@@ -69,13 +71,14 @@
         "@type": "WebApplication",
         "name": "Pila",
         "alternateName": "Pila – Controle Financeiro Pessoal",
+        "url": "https://opila.com.br/",
         "applicationCategory": "FinanceApplication",
         "operatingSystem": "Web, Android, iOS",
         "browserRequirements": "Requires JavaScript",
         "inLanguage": "pt-BR",
         "isAccessibleForFree": true,
         "description": "Organize sua renda, defina limites por categoria, acompanhe seu ritmo diário de gastos e lance extratos com IA direto no celular com o Pila.",
-        "image": "/og-image.png",
+        "image": "https://opila.com.br/og-image.png",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -100,17 +103,14 @@
     <script>
       (function () {
         try {
-          var currentUrl = window.location.origin + window.location.pathname;
-          var canonical = document.createElement('link');
-          canonical.setAttribute('rel', 'canonical');
-          canonical.setAttribute('href', currentUrl);
-          document.head.appendChild(canonical);
-          var ogUrl = document.getElementById('og-url-meta');
-          var ogImg = document.getElementById('og-image-meta');
-          var twImg = document.getElementById('twitter-image-meta');
-          if (ogUrl) ogUrl.setAttribute('content', currentUrl);
-          if (ogImg) ogImg.setAttribute('content', window.location.origin + '/og-image.png');
-          if (twImg) twImg.setAttribute('content', window.location.origin + '/og-image.png');
+          var host = window.location.hostname;
+          if (host === 'opila.com.br' || host === 'www.opila.com.br') {
+            var currentUrl = 'https://opila.com.br' + (window.location.pathname || '/');
+            var canonical = document.getElementById('canonical-link');
+            if (canonical) canonical.setAttribute('href', currentUrl);
+            var ogUrl = document.getElementById('og-url-meta');
+            if (ogUrl) ogUrl.setAttribute('content', currentUrl);
+          }
         } catch (e) {}
 
         try {

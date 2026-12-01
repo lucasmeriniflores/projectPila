@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus, Copy, AlertCircle } from 'lucide-react';
 import {
   AppData,
@@ -42,7 +43,7 @@ import { CopyPreviousMonthBanner } from './components/CopyPreviousMonthBanner';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
 import { UndoToast, UndoToastItem } from './components/UndoToast';
-import { Reorder, motion, AnimatePresence } from 'motion/react';
+import { Reorder, motion } from 'motion/react';
 import { ReorderableCategoryItem } from './components/ReorderableCategoryItem';
 import { BottomNav, ActiveTab } from './components/BottomNav';
 import { ExpensesCalendar } from './components/ExpensesCalendar';
@@ -58,7 +59,10 @@ import {
 import { forceUnlockBodyScroll } from './utils/scrollLock';
 import {
   AppTheme,
+  ThemeTransitionOrigin,
   applyThemeToDocument,
+  clampThemeOrigin,
+  computeThemeRevealRadius,
   getStoredTheme,
   setStoredTheme,
 } from './utils/theme';
@@ -70,7 +74,6 @@ import {
   applyPilaProposedActionsToMonth,
   PilaProposedAction,
 } from './utils/pilaChatActions';
-import { triggerHaptic } from './utils/haptics';
 import {
   areBadgeMapsEqual,
   clearOverflowAppDataFromIDB,
@@ -255,6 +258,106 @@ export default function App() {
     }
   }, [animationsEnabled]);
 
+  const themeFadeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (themeFadeTimerRef.current !== null) {
+        window.clearTimeout(themeFadeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerThemeSmoothFade = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (themeFadeTimerRef.current !== null) {
+      window.clearTimeout(themeFadeTimerRef.current);
+      themeFadeTimerRef.current = null;
+    }
+    root.classList.add('theme-smooth-fade');
+    themeFadeTimerRef.current = window.setTimeout(() => {
+      root.classList.remove('theme-smooth-fade');
+      themeFadeTimerRef.current = null;
+    }, 340);
+  }, []);
+
+  const handleThemeChange = useCallback(
+    (nextTheme: AppTheme, origin?: ThemeTransitionOrigin) => {
+      if (nextTheme === theme) return;
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+      if (
+        origin &&
+        animationsEnabled &&
+        !prefersReducedMotion &&
+        typeof document !== 'undefined' &&
+        typeof (document as Document & { startViewTransition?: unknown }).startViewTransition ===
+          'function'
+      ) {
+        const root = document.documentElement;
+        const clamped = clampThemeOrigin(origin, {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        });
+        const maxRadius = computeThemeRevealRadius(clamped, {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        });
+
+        root.classList.remove('theme-smooth-fade');
+        root.classList.add('theme-circular-reveal');
+
+        const docWithVT = document as Document & {
+          startViewTransition: (cb: () => void) => {
+            ready: Promise<void>;
+            finished: Promise<void>;
+          };
+        };
+
+        const transition = docWithVT.startViewTransition(() => {
+          flushSync(() => {
+            setTheme(nextTheme);
+          });
+          applyThemeToDocument(nextTheme);
+          setStoredTheme(nextTheme);
+        });
+
+        transition.ready
+          .then(() => {
+            root.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${clamped.x}px ${clamped.y}px)`,
+                  `circle(${maxRadius}px at ${clamped.x}px ${clamped.y}px)`,
+                ],
+              },
+              {
+                duration: 540,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                pseudoElement: '::view-transition-new(root)',
+              }
+            );
+          })
+          .catch(() => {});
+
+        transition.finished.finally(() => {
+          root.classList.remove('theme-circular-reveal');
+        });
+        return;
+      }
+
+      if (animationsEnabled && !prefersReducedMotion) {
+        triggerThemeSmoothFade();
+      }
+      setTheme(nextTheme);
+    },
+    [theme, animationsEnabled, triggerThemeSmoothFade]
+  );
+
   // Modals state
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
   const [incomeModalDefaultDate, setIncomeModalDefaultDate] = useState<string | undefined>(undefined);
@@ -275,11 +378,8 @@ export default function App() {
 
   const [calendarTodayToken, setCalendarTodayToken] = useState(0);
   const [pilaCelebrateSignal, setPilaCelebrateSignal] = useState(0);
-  const animationsEnabledRef = useRef(animationsEnabled);
-  animationsEnabledRef.current = animationsEnabled;
   const triggerPilaCelebrate = useCallback(() => {
     setPilaCelebrateSignal((s) => s + 1);
-    triggerHaptic('success', animationsEnabledRef.current);
   }, []);
   const handleConsumeTodayToken = useCallback(() => setCalendarTodayToken(0), []);
   const handleChangeTab = useCallback((tab: ActiveTab) => {
@@ -510,7 +610,6 @@ export default function App() {
       };
     });
     dismissUndoToast();
-    triggerHaptic('tap', animationsEnabledRef.current);
   }, [currentKey, dismissUndoToast]);
 
   const handleJumpToCurrentMonth = useCallback(() => {
@@ -710,7 +809,6 @@ export default function App() {
     });
 
     triggerUndo('Entrada excluída', prevSnapshot);
-    triggerHaptic('warning', animationsEnabledRef.current);
   };
 
   const handleSetDirectIncome = (newIncome: number) => {
@@ -783,8 +881,6 @@ export default function App() {
     });
     if (!categoryModalState.category) {
       triggerPilaCelebrate();
-    } else {
-      triggerHaptic('tap', animationsEnabledRef.current);
     }
   };
 
@@ -799,7 +895,6 @@ export default function App() {
     }));
 
     triggerUndo(`Categoria "${targetCat.name}" excluída`, prevSnapshot);
-    triggerHaptic('warning', animationsEnabledRef.current);
   };
 
   const currentMonthDataRef = useRef(currentMonthData);
@@ -820,7 +915,6 @@ export default function App() {
       }));
 
       triggerUndo(`Orçamento de ${category.name} ajustado`, prevSnapshot);
-      triggerHaptic('success', animationsEnabledRef.current);
     },
     [updateCurrentMonthData, triggerUndo]
   );
@@ -1364,7 +1458,6 @@ export default function App() {
         targetExp.kind === 'refund' ? 'Reembolso excluído' : 'Lançamento excluído',
         prevSnapshot
       );
-      triggerHaptic('warning', animationsEnabledRef.current);
     },
     [updateCurrentMonthData, triggerUndo]
   );
@@ -1509,10 +1602,8 @@ export default function App() {
       if (prev === target) return prev;
       if (target === 'chat') {
         setChatVisitKey((k) => k + 1);
-        triggerHaptic('ai', animationsEnabledRef.current);
       } else {
         setAppVisitKey((k) => k + 1);
-        triggerHaptic('tap', animationsEnabledRef.current);
       }
       return target;
     });
@@ -1540,28 +1631,26 @@ export default function App() {
             ? {
                 opacity: 1,
                 y: 0,
-                scale: 1,
-                display: 'flex',
+                visibility: 'visible' as const,
                 pointerEvents: 'auto' as const,
               }
             : {
                 opacity: 0,
-                y: 28,
-                scale: 0.97,
+                y: 22,
                 pointerEvents: 'none' as const,
-                transitionEnd: { display: 'none' },
+                transitionEnd: { visibility: 'hidden' as const },
               }
         }
         transition={
           animationsEnabled
             ? {
-                duration: activePage === 'chat' ? 0.34 : 0.22,
+                duration: activePage === 'chat' ? 0.24 : 0.18,
                 ease: [0.22, 1, 0.36, 1],
               }
             : { duration: 0 }
         }
         aria-hidden={activePage !== 'chat'}
-        className="fixed inset-0 z-40 overflow-y-auto flex-col bg-[#fafafa] dark:bg-[#09090b] origin-bottom will-change-transform"
+        className="fixed inset-0 z-40 overflow-y-auto flex flex-col bg-[#fafafa] dark:bg-[#09090b] will-change-transform"
       >
         <PilaChatPage
           monthData={currentMonthData}
@@ -1574,34 +1663,10 @@ export default function App() {
         />
       </motion.div>
 
-      {/* Main Budget App Shell (smoothly scales & fades when toggling with Pila IA) */}
-      <motion.div
-        initial={false}
-        animate={
-          activePage === 'app'
-            ? {
-                opacity: 1,
-                y: 0,
-                scale: 1,
-                pointerEvents: 'auto' as const,
-              }
-            : {
-                opacity: 0,
-                y: -12,
-                scale: 0.975,
-                pointerEvents: 'none' as const,
-              }
-        }
-        transition={
-          animationsEnabled
-            ? {
-                duration: activePage === 'app' ? 0.3 : 0.2,
-                ease: [0.22, 1, 0.36, 1],
-              }
-            : { duration: 0 }
-        }
+      {/* Main Budget App Shell (untransformed so fixed modals always anchor cleanly to viewport) */}
+      <div
         aria-hidden={activePage !== 'app'}
-        className="flex-1 flex flex-col origin-top will-change-transform"
+        className={`flex-1 flex flex-col ${activePage !== 'app' ? 'pointer-events-none select-none' : ''}`}
       >
       {/* Top Header with Centered Logo & Auto-Hide on Scroll Down */}
       <Header
@@ -1662,19 +1727,15 @@ export default function App() {
             ? 'animate-slide-from-right'
             : slideDirection === 'left'
             ? 'animate-slide-from-left'
-            : 'animate-in fade-in duration-300'
+            : ''
         }`}
       >
-        <AnimatePresence mode="wait" initial={false}>
+        <div
+          key={activeTab}
+          className={animationsEnabled ? 'animate-tab-enter' : undefined}
+        >
           {activeTab === 'budget' && (
-            <motion.div
-              key="budget-tab-content"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.13, ease: 'easeOut' }}
-              className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[360px_1fr] lg:gap-8 lg:items-start"
-            >
+            <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[360px_1fr] lg:gap-8 lg:items-start">
               {/* Left Sticky Column: Month Summary & Balance Alert */}
               <div className="space-y-3 lg:sticky lg:top-24">
                 <SummaryCards
@@ -1815,18 +1876,11 @@ export default function App() {
                   </div>
                 )}
               </section>
-            </motion.div>
+            </div>
           )}
 
           {/* Aba Calendário de Gastos */}
           {activeTab === 'calendar' && (
-            <motion.div
-              key="calendar-tab-content"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.13, ease: 'easeOut' }}
-            >
               <ExpensesCalendar
                 currentMonth={currentMonth}
                 currentYear={currentYear}
@@ -1871,18 +1925,10 @@ export default function App() {
                 }}
                 onDeleteIncomeEntry={handleDeleteIncomeEntry}
               />
-            </motion.div>
           )}
 
           {/* Aba Perfil & Conquistas */}
           {activeTab === 'profile' && (
-            <motion.div
-              key="profile-tab-content"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.13, ease: 'easeOut' }}
-            >
               <ProfileView
                 profile={profile}
                 appData={appData}
@@ -1901,18 +1947,10 @@ export default function App() {
                   });
                 }}
               />
-            </motion.div>
           )}
 
           {/* Aba Configurações */}
           {activeTab === 'settings' && (
-            <motion.div
-              key="settings-tab-content"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.13, ease: 'easeOut' }}
-            >
               <SettingsView
                 appData={{ ...appData, profile }}
                 currentMonthData={currentMonthData}
@@ -1925,12 +1963,11 @@ export default function App() {
                 animationsEnabled={animationsEnabled}
                 onToggleAnimations={setAnimationsEnabled}
                 theme={theme}
-                onChangeTheme={setTheme}
+                onChangeTheme={(nextTheme) => handleThemeChange(nextTheme)}
                 onOpenTutorial={() => setIsOnboardingOpen(true)}
               />
-            </motion.div>
           )}
-        </AnimatePresence>
+        </div>
 
         {/* Rodapé do App */}
         <footer className="mt-8 mb-1 text-center">
@@ -1947,7 +1984,7 @@ export default function App() {
           </p>
         </footer>
       </main>
-      </motion.div>
+      </div>
 
       {/* Income Modal */}
       <IncomeModal
@@ -2087,7 +2124,9 @@ export default function App() {
             setCalendarTodayToken((prev) => prev + 1);
           }}
           theme={theme}
-          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onToggleTheme={(origin) =>
+            handleThemeChange(theme === 'dark' ? 'light' : 'dark', origin)
+          }
           hasUnseenCalendarEvents={hasUnseenCalendarMovements}
           unseenBadgesCount={unseenBadgesCount}
           hideValues={hideValues}

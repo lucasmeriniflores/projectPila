@@ -136,19 +136,20 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
             <CategoryIcon name={category.icon} className="w-4 h-4" />
           </div>
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h3 className="font-semibold text-xs sm:text-[13px] text-zinc-900 dark:text-zinc-100 truncate tracking-tight font-display">
-                {category.name}
-              </h3>
-              {isGoal && (
-                <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 shrink-0">
-                  · Cofrinho
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-nums">
-              {isGoal ? 'Meta mensal ' : 'Orçado '}
+          <div className="min-w-0 flex-1">
+            {isGoal && (
+              <span
+                data-testid={`category-cofrinho-badge-${category.id}`}
+                className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 leading-none mb-1 font-display"
+              >
+                Cofrinho
+              </span>
+            )}
+            <h3 className="font-semibold text-xs sm:text-[13px] text-zinc-900 dark:text-zinc-100 leading-snug break-words tracking-tight font-display">
+              {category.name}
+            </h3>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-nums mt-0.5">
+              {isGoal ? 'Meta ' : 'Orçado '}
               <span className="text-zinc-700 dark:text-zinc-300 font-medium font-display">
                 {maskMoney(formatBRL(animatedBudgeted), hideValues)}
               </span>

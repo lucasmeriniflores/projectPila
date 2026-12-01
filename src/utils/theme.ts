@@ -48,3 +48,30 @@ export function applyThemeToDocument(theme: AppTheme, doc: Document | undefined 
     metaStatusBar.setAttribute('content', theme === 'light' ? 'default' : 'black');
   }
 }
+
+export interface ThemeTransitionOrigin {
+  x: number;
+  y: number;
+}
+
+export function clampThemeOrigin(
+  origin: ThemeTransitionOrigin,
+  viewport: { width: number; height: number }
+): ThemeTransitionOrigin {
+  const width = Math.max(1, viewport.width);
+  const height = Math.max(1, viewport.height);
+  return {
+    x: Math.min(width, Math.max(0, origin.x)),
+    y: Math.min(height, Math.max(0, origin.y)),
+  };
+}
+
+export function computeThemeRevealRadius(
+  origin: ThemeTransitionOrigin,
+  viewport: { width: number; height: number }
+): number {
+  const clamped = clampThemeOrigin(origin, viewport);
+  const maxX = Math.max(clamped.x, viewport.width - clamped.x);
+  const maxY = Math.max(clamped.y, viewport.height - clamped.y);
+  return Math.ceil(Math.hypot(maxX, maxY));
+}

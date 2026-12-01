@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import {
   Download,
   Upload,
@@ -49,7 +49,7 @@ interface SettingsViewProps {
   onOpenTutorial?: () => void;
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({
+const SettingsViewComponent: React.FC<SettingsViewProps> = ({
   appData,
   currentMonthData,
   recurringTemplates = [],
@@ -187,7 +187,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-5 animate-in fade-in duration-200">
+    <div className="max-w-xl mx-auto space-y-5">
       <div className="px-0.5 flex items-baseline justify-between gap-2">
         <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 font-display tracking-tight">
           Configurações
@@ -228,20 +228,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div
               role="radiogroup"
               aria-label="Selecionar tema do aplicativo"
-              className="grid grid-cols-2 gap-1 p-1 rounded-full bg-zinc-100 dark:bg-[#09090c]"
+              className="relative grid grid-cols-2 p-1 rounded-full bg-zinc-100 dark:bg-[#09090c] transition-colors duration-300"
             >
+              {/* Smooth sliding pill thumb */}
+              <div aria-hidden="true" className="pointer-events-none absolute inset-1">
+                <div
+                  data-testid="settings-theme-thumb"
+                  className="h-full w-1/2 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+                  style={{
+                    transform: `translate3d(${theme === 'dark' ? '100%' : '0%'}, 0, 0)`,
+                  }}
+                >
+                  <div className="w-full h-full rounded-full bg-white dark:bg-[#1e1e26] border border-zinc-200/70 dark:border-white/[0.08] shadow-xs transition-colors duration-300" />
+                </div>
+              </div>
+
               <button
                 type="button"
                 role="radio"
                 aria-checked={theme === 'light'}
                 onClick={() => onChangeTheme('light')}
-                className={`py-1.5 px-3 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`relative z-10 py-1.5 px-3 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors duration-300 cursor-pointer ${
                   theme === 'light'
-                    ? 'bg-white text-zinc-900 shadow-2xs'
+                    ? 'text-zinc-900'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                <Sun className={`w-3.5 h-3.5 ${theme === 'light' ? 'text-amber-500' : ''}`} />
+                <Sun
+                  className={`w-3.5 h-3.5 transition-colors duration-300 ${
+                    theme === 'light' ? 'text-amber-500' : ''
+                  }`}
+                />
                 <span>Claro</span>
               </button>
 
@@ -250,13 +267,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 role="radio"
                 aria-checked={theme === 'dark'}
                 onClick={() => onChangeTheme('dark')}
-                className={`py-1.5 px-3 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`relative z-10 py-1.5 px-3 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors duration-300 cursor-pointer ${
                   theme === 'dark'
-                    ? 'bg-[#1a1a20] text-white shadow-2xs'
+                    ? 'text-white'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                <Moon className="w-3.5 h-3.5" />
+                <Moon className="w-3.5 h-3.5 transition-colors duration-300" />
                 <span>Escuro</span>
               </button>
             </div>
@@ -699,3 +716,5 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
+
+export const SettingsView = memo(SettingsViewComponent);

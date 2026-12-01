@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { memo, useState, useMemo } from 'react';
 import {
   Camera,
   Edit2,
@@ -34,7 +34,7 @@ interface ProfileViewProps {
   resetKey?: string;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({
+const ProfileViewComponent: React.FC<ProfileViewProps> = ({
   profile,
   appData,
   onUpdateProfile,
@@ -143,7 +143,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [overview.monthlyHistory]);
 
   return (
-    <div className="pb-6 animate-in fade-in duration-200 lg:grid lg:grid-cols-[340px_1fr] lg:gap-7 lg:items-start space-y-5 lg:space-y-0">
+    <div className="pb-6 lg:grid lg:grid-cols-[340px_1fr] lg:gap-7 lg:items-start space-y-5 lg:space-y-0">
       {/* Left Column: Identity Hero + Next Milestone */}
       <div className="space-y-4 lg:sticky lg:top-24">
         <section
@@ -245,8 +245,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Identity Content */}
-          <div className="px-5 pb-5 pt-0 space-y-4">
-            <div className="flex items-end justify-between gap-3 -mt-8 relative z-10">
+          <div className="px-5 pb-5 pt-0 space-y-3.5">
+            <div className="flex items-end justify-start -mt-8 relative z-10">
               <div className="relative group shrink-0">
                 <button
                   type="button"
@@ -285,75 +285,66 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <Camera className="w-3 h-3" />
                 </button>
               </div>
-
-              <div className="shrink-0 pb-0.5">
-                <PilaMascot
-                  size={36}
-                  mood={overview.averageSavingsRatePct >= 0 ? 'happy' : 'concerned'}
-                  animationsEnabled={animationsEnabled}
-                  interactive
-                  ariaLabel="Pila no perfil"
-                />
-              </div>
             </div>
 
-            <div className="min-w-0">
-              {!isEditingName ? (
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {profile.username ? (
-                      <>
-                        <h2 className="text-base font-bold text-zinc-900 dark:text-white font-display tracking-tight truncate max-w-[210px]">
-                          @{profile.username}
-                        </h2>
-                        {isCreator && (
-                          <span
-                            title="Criador & Dono do App"
-                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider"
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                {!isEditingName ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {profile.username ? (
+                        <>
+                          <h2 className="text-base font-bold text-zinc-900 dark:text-white font-display tracking-tight truncate max-w-[210px]">
+                            @{profile.username}
+                          </h2>
+                          {isCreator && (
+                            <span
+                              title="Criador & Dono do App"
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider"
+                            >
+                              <Crown className="w-3 h-3" />
+                              <span>Criador</span>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTempUsername(profile.username || '');
+                              setIsEditingName(true);
+                            }}
+                            aria-label="Editar nome de usuário"
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                           >
-                            <Crown className="w-3 h-3" />
-                            <span>Criador</span>
-                          </span>
-                        )}
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => {
-                            setTempUsername(profile.username || '');
+                            setTempUsername('');
                             setIsEditingName(true);
                           }}
-                          aria-label="Editar nome de usuário"
-                          className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                          aria-label="Definir nome de usuário"
+                          className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer group"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
+                          <span className="text-base font-bold font-display">@seu_nome</span>
+                          <Edit2 className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white" />
                         </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTempUsername('');
-                          setIsEditingName(true);
-                        }}
-                        aria-label="Definir nome de usuário"
-                        className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer group"
-                      >
-                        <span className="text-base font-bold font-display">@seu_nome</span>
-                        <Edit2 className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white" />
-                      </button>
-                    )}
-                  </div>
+                      )}
+                    </div>
 
-                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {overview.rank.title}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
-                      <Calendar className="w-3 h-3 text-zinc-400 shrink-0" />
-                      <span>Desde {memberSinceDate}</span>
-                    </span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        {overview.rank.title}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
+                        <Calendar className="w-3 h-3 text-zinc-400 shrink-0" />
+                        <span>Desde {memberSinceDate}</span>
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ) : (
+                ) : (
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider block">
                     Nome de usuário
@@ -395,9 +386,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+
+              <div className="shrink-0 pt-0.5">
+                <PilaMascot
+                  size={36}
+                  mood={overview.averageSavingsRatePct >= 0 ? 'happy' : 'concerned'}
+                  animationsEnabled={animationsEnabled}
+                  interactive
+                  ariaLabel="Pila no perfil"
+                />
+              </div>
             </div>
 
             <div className="pt-1 space-y-1.5">
@@ -754,3 +756,5 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     </div>
   );
 };
+
+export const ProfileView = memo(ProfileViewComponent);

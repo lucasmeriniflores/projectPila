@@ -15,10 +15,19 @@ export function useCountUp(
     enabled ? 0 : target
   );
   const currentRef = useRef<number>(enabled ? 0 : target);
+  const committedCentsRef = useRef<number>(Math.round((enabled ? 0 : target) * 100));
   const lastResetKeyRef = useRef<string | number | undefined>(resetKey);
   const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const commitDisplay = (val: number) => {
+      const nextCents = Math.round(val * 100);
+      if (nextCents !== committedCentsRef.current) {
+        committedCentsRef.current = nextCents;
+        setDisplayValue(val);
+      }
+    };
+
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -31,7 +40,7 @@ export function useCountUp(
       }
       currentRef.current = target;
       lastResetKeyRef.current = resetKey;
-      setDisplayValue(target);
+      commitDisplay(target);
       return;
     }
 
@@ -39,13 +48,13 @@ export function useCountUp(
     if (isReset) {
       lastResetKeyRef.current = resetKey;
       currentRef.current = 0;
-      setDisplayValue(0);
+      commitDisplay(0);
     }
 
     const startValue = currentRef.current;
     if (Math.abs(target - startValue) < 0.005) {
       currentRef.current = target;
-      setDisplayValue(target);
+      commitDisplay(target);
       return;
     }
 
@@ -59,7 +68,7 @@ export function useCountUp(
       const progress = durationMs <= 0 ? 1 : Math.min(1, elapsed / durationMs);
       const nextVal = interpolateCurrencyValue(startValue, target, progress);
       currentRef.current = nextVal;
-      setDisplayValue(nextVal);
+      commitDisplay(nextVal);
 
       if (progress < 1) {
         rafRef.current = requestAnimationFrame(tick);

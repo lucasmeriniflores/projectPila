@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { PilaMascot } from './PilaMascot';
 import { ActiveTab } from './BottomNav';
@@ -344,13 +345,13 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
   const isTailOnTop = layout ? layout.card.placement === 'below' : false;
   const isTailOnBottom = layout ? layout.card.placement === 'above' : false;
 
-  return (
+  const tourNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="tutorial-modal-title"
       data-testid="pila-guided-tour"
-      className="fixed inset-0 z-50"
+      className="fixed inset-0 z-[70]"
     >
       {/* Click shield over background UI */}
       <div
@@ -505,4 +506,6 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(tourNode, document.body) : tourNode;
 };

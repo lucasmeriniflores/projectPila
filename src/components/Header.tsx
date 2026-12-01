@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { memo, useState, useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, WifiOff } from 'lucide-react';
 import { MONTH_NAMES, getNextMonth, getPreviousMonth } from '../utils/finance';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -18,7 +18,7 @@ interface HeaderProps {
   onTogglePage?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+const HeaderComponent: React.FC<HeaderProps> = ({
   currentMonth,
   currentYear,
   onSelectMonth,
@@ -33,9 +33,17 @@ export const Header: React.FC<HeaderProps> = ({
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const lastScrollY = useRef(0);
+  const isVisibleRef = useRef(true);
+  const scrollRafRef = useRef<number | null>(null);
+
+  const commitVisible = (next: boolean) => {
+    if (isVisibleRef.current === next) return;
+    isVisibleRef.current = next;
+    setIsVisible(next);
+  };
 
   useEffect(() => {
-    setIsVisible(true);
+    commitVisible(true);
     lastScrollY.current = 0;
   }, [activeTab]);
 
@@ -53,11 +61,12 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   useEffect(() => {
-    const handleScroll = () => {
+    const evaluateScroll = () => {
+      scrollRafRef.current = null;
       const currentScrollY = window.scrollY;
 
       if (currentScrollY <= 40) {
-        setIsVisible(true);
+        commitVisible(true);
         lastScrollY.current = Math.max(0, currentScrollY);
         return;
       }
@@ -65,29 +74,37 @@ export const Header: React.FC<HeaderProps> = ({
       const docHeight = document.documentElement.scrollHeight;
       const winHeight = window.innerHeight;
       if (docHeight <= winHeight + 120) {
-        setIsVisible(true);
+        commitVisible(true);
         return;
       }
 
       const delta = currentScrollY - lastScrollY.current;
       if (delta > 8 && currentScrollY > 90) {
-        setIsVisible(false);
+        commitVisible(false);
       } else if (delta < -5) {
-        setIsVisible(true);
+        commitVisible(true);
       }
 
       lastScrollY.current = currentScrollY;
     };
 
+    const handleScroll = () => {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = requestAnimationFrame(evaluateScroll);
+    };
+
     const handleTouchEnd = () => {
       if (window.scrollY <= 40) {
-        setIsVisible(true);
+        commitVisible(true);
       }
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('touchend', handleTouchEnd, { passive: true });
     return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('touchend', handleTouchEnd);
     };
@@ -236,3 +253,5 @@ export const Header: React.FC<HeaderProps> = ({
     </header>
   );
 };
+
+export const Header = memo(HeaderComponent);

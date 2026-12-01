@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   Wallet,
   CalendarDays,
@@ -24,7 +24,6 @@ import {
   findClosestHoveredOrbId,
   shouldCancelPendingHold,
 } from '../utils/privacyGesture';
-import { triggerHaptic } from '../utils/haptics';
 import { AppTheme } from '../utils/theme';
 
 export type ActiveTab = 'budget' | 'calendar' | 'profile' | 'settings';
@@ -40,7 +39,7 @@ interface BottomNavProps {
   onQuickCreateCategory?: () => void;
   onJumpToToday?: () => void;
   theme?: AppTheme;
-  onToggleTheme?: () => void;
+  onToggleTheme?: (origin?: Point2D) => void;
   hasUnseenCalendarEvents?: boolean;
   unseenBadgesCount?: number;
   hideValues?: boolean;
@@ -48,7 +47,7 @@ interface BottomNavProps {
   animationsEnabled?: boolean;
 }
 
-export const BottomNav: React.FC<BottomNavProps> = ({
+const BottomNavComponent: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
   onQuickAddExpense,
@@ -61,21 +60,25 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   unseenBadgesCount = 0,
   hideValues = false,
   onToggleHideValues,
-  animationsEnabled = true,
 }) => {
   const activeIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
 
   const [activeHoldTarget, setActiveHoldTarget] = useState<HoldTarget>(null);
   const [hoveredOrbId, setHoveredOrbId] = useState<string | null>(null);
-  const [dragOffset, setDragOffset] = useState<Point2D>({ x: 0, y: 0 });
 
   const orbRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dragElRefs = useRef<Record<string, HTMLElement | null>>({});
+  const cachedOrbTargetsRef = useRef<OrbHitTarget[]>([]);
+  const cacheReadyAfterRef = useRef<number>(0);
   const holdTimerRef = useRef<number | null>(null);
+  const moveRafRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<Point2D | null>(null);
   const startPointRef = useRef<Point2D | null>(null);
   const activeHoldRef = useRef<HoldTarget>(null);
+  const hoveredOrbIdRef = useRef<string | null>(null);
   const suppressNextClickTargetRef = useRef<HoldTarget>(null);
   const cleanupListenersRef = useRef<(() => void) | null>(null);
-  const actionHandlersRef = useRef<Record<string, (() => void) | undefined>>({});
+  const actionHandlersRef = useRef<Record<string, ((origin?: Point2D) => void) | undefined>>({});
 
   actionHandlersRef.current = {
     privacy: onToggleHideValues,
@@ -109,29 +112,61 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     }
   };
 
+  const clearMoveRaf = () => {
+    if (moveRafRef.current !== null) {
+      cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
+    }
+  };
+
+  const clearDragTransforms = () => {
+    for (const key of Object.keys(dragElRefs.current)) {
+      const el = dragElRefs.current[key];
+      if (el && el.style.transform) {
+        el.style.transform = '';
+      }
+    }
+  };
+
+  const setHoveredSafe = (nextHit: string | null) => {
+    if (hoveredOrbIdRef.current === nextHit) return;
+    hoveredOrbIdRef.current = nextHit;
+    setHoveredOrbId(nextHit);
+  };
+
   const resetGestureState = () => {
     clearHoldTimer();
+    clearMoveRaf();
     cleanupListenersRef.current?.();
     cleanupListenersRef.current = null;
     startPointRef.current = null;
+    pendingPointerRef.current = null;
     activeHoldRef.current = null;
+    cachedOrbTargetsRef.current = [];
+    cacheReadyAfterRef.current = 0;
+    clearDragTransforms();
     setActiveHoldTarget(null);
-    setHoveredOrbId(null);
-    setDragOffset({ x: 0, y: 0 });
+    setHoveredSafe(null);
   };
 
   useEffect(() => {
     return () => {
       clearHoldTimer();
+      clearMoveRaf();
       cleanupListenersRef.current?.();
     };
   }, []);
 
-  const detectHoveredOrb = (
-    target: HoldTarget,
-    clientX: number,
-    clientY: number
-  ): string | null => {
+  const readOrbTargets = (target: HoldTarget, forceRefresh: boolean): OrbHitTarget[] => {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (
+      !forceRefresh &&
+      cachedOrbTargetsRef.current.length > 0 &&
+      nowMs >= cacheReadyAfterRef.current
+    ) {
+      return cachedOrbTargetsRef.current;
+    }
+
     const orbIds = getOrbIdsForTarget(target);
     const targets: OrbHitTarget[] = [];
 
@@ -142,6 +177,20 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       }
     }
 
+    if (targets.length > 0 && (nowMs >= cacheReadyAfterRef.current || forceRefresh)) {
+      cachedOrbTargetsRef.current = targets;
+    }
+
+    return targets;
+  };
+
+  const detectHoveredOrb = (
+    target: HoldTarget,
+    clientX: number,
+    clientY: number,
+    forceRefresh: boolean = false
+  ): string | null => {
+    const targets = readOrbTargets(target, forceRefresh);
     const tolerance = target === 'fab' ? 18 : 24;
     return findClosestHoveredOrbId({ x: clientX, y: clientY }, targets, tolerance);
   };
@@ -162,6 +211,35 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     startPointRef.current = start;
     suppressNextClickTargetRef.current = null;
 
+    const flushPointerMove = () => {
+      moveRafRef.current = null;
+      const point = pendingPointerRef.current;
+      const currentHold = activeHoldRef.current;
+      const startPt = startPointRef.current;
+      if (!point || !currentHold || !startPt) return;
+
+      const deltaX = point.x - startPt.x;
+      const deltaY = point.y - startPt.y;
+      const dragEl = dragElRefs.current[currentHold];
+
+      if (dragEl) {
+        if (currentHold === 'fab') {
+          const offset = computeRadialDragOffset(deltaX, deltaY, 9);
+          dragEl.style.transform =
+            offset.x !== 0 || offset.y !== 0
+              ? `translate3d(${offset.x}px, calc(-0.25rem + ${offset.y}px), 0)`
+              : '';
+        } else {
+          const offsetY = computeWalletDragOffset(deltaY);
+          dragEl.style.transform =
+            offsetY !== 0 ? `translate3d(0, ${offsetY}px, 0)` : '';
+        }
+      }
+
+      const hitId = detectHoveredOrb(currentHold, point.x, point.y, false);
+      setHoveredSafe(hitId);
+    };
+
     const handlePointerMove = (moveEvent: PointerEvent) => {
       if (!startPointRef.current) return;
 
@@ -178,32 +256,46 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         return;
       }
 
-      const deltaX = moveEvent.clientX - startPointRef.current.x;
-      const deltaY = moveEvent.clientY - startPointRef.current.y;
-
-      if (currentHold === 'fab') {
-        setDragOffset(computeRadialDragOffset(deltaX, deltaY, 9));
-      } else {
-        setDragOffset({ x: 0, y: computeWalletDragOffset(deltaY) });
+      pendingPointerRef.current = { x: moveEvent.clientX, y: moveEvent.clientY };
+      if (moveRafRef.current === null) {
+        moveRafRef.current = requestAnimationFrame(flushPointerMove);
       }
-
-      setHoveredOrbId(detectHoveredOrb(currentHold, moveEvent.clientX, moveEvent.clientY));
     };
 
     const handlePointerUp = (upEvent: PointerEvent) => {
       const currentHold = activeHoldRef.current;
+      let pendingHitId: string | null = null;
+      let releaseOrigin: Point2D | undefined;
+
       if (currentHold) {
-        const hitId = detectHoveredOrb(currentHold, upEvent.clientX, upEvent.clientY);
-        if (hitId) {
-          const handler = actionHandlersRef.current[hitId];
-          handler?.();
-          triggerHaptic('selection', animationsEnabled);
+        pendingHitId = detectHoveredOrb(currentHold, upEvent.clientX, upEvent.clientY, true);
+        if (pendingHitId) {
+          const orbEl = orbRefs.current[pendingHitId];
+          const orbRect = orbEl ? orbEl.getBoundingClientRect() : null;
+          const hasPointerCoords =
+            Number.isFinite(upEvent.clientX) &&
+            Number.isFinite(upEvent.clientY) &&
+            (upEvent.clientX > 0 || upEvent.clientY > 0);
+          releaseOrigin = hasPointerCoords
+            ? { x: upEvent.clientX, y: upEvent.clientY }
+            : orbRect
+            ? {
+                x: orbRect.left + orbRect.width / 2,
+                y: orbRect.top + orbRect.height / 2,
+              }
+            : undefined;
         }
         window.setTimeout(() => {
           suppressNextClickTargetRef.current = null;
         }, 120);
       }
+
       resetGestureState();
+
+      if (pendingHitId) {
+        const handler = actionHandlersRef.current[pendingHitId];
+        handler?.(releaseOrigin);
+      }
     };
 
     const handlePointerCancel = () => {
@@ -226,9 +318,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     holdTimerRef.current = window.setTimeout(() => {
       activeHoldRef.current = target;
       suppressNextClickTargetRef.current = target;
+      cachedOrbTargetsRef.current = [];
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      cacheReadyAfterRef.current = nowMs + 180;
       setActiveHoldTarget(target);
-      setHoveredOrbId(null);
-      triggerHaptic('tap', animationsEnabled);
+      setHoveredSafe(null);
     }, PRIVACY_HOLD_DELAY_MS);
   };
 
@@ -254,17 +348,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.6 }}
+            initial={{ opacity: 0, y: 18, scale: 0.7 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.65 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+            exit={{ opacity: 0, y: 12, scale: 0.75 }}
+            transition={{ type: 'spring', stiffness: 520, damping: 32 }}
             className="absolute bottom-[calc(100%+16px)] left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none select-none"
           >
             <span
-              className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap border shadow-sm backdrop-blur-xl transition-colors duration-150 ${
+              className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap border shadow-sm transition-colors duration-150 ${
                 isHovered
                   ? 'bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-950 dark:border-white'
-                  : 'bg-white/90 dark:bg-[#101013]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/12'
+                  : 'bg-white/95 dark:bg-[#141418]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/12'
               }`}
             >
               {isHovered ? labelHover : labelIdle}
@@ -276,7 +370,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               }}
               data-testid={`bottom-nav-${orbId}-orb`}
               data-active={isHovered ? 'true' : 'false'}
-              className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-150 ${
+              className={`w-12 h-12 rounded-full flex items-center justify-center transition-transform duration-150 ${
                 isHovered
                   ? 'scale-115 bg-zinc-900 text-white border border-zinc-800 shadow-[0_10px_28px_rgba(0,0,0,0.28)] ring-4 ring-zinc-900/15 dark:bg-white dark:text-zinc-950 dark:border-white dark:shadow-[0_10px_28px_rgba(255,255,255,0.25)] dark:ring-white/20'
                   : 'liquid-glass-bar text-zinc-800 dark:text-zinc-100 shadow-lg'
@@ -360,12 +454,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 }`}
               >
                 <div
-                  className="relative z-10 flex items-center justify-center transition-transform duration-100"
-                  style={
-                    activeHoldTarget === 'budget' && dragOffset.y !== 0
-                      ? { transform: `translate3d(0, ${dragOffset.y}px, 0)` }
-                      : undefined
-                  }
+                  ref={(el) => {
+                    dragElRefs.current.budget = el;
+                  }}
+                  className="relative z-10 flex items-center justify-center will-change-transform"
                 >
                   <Wallet
                     className={`w-5 h-5 transition-transform duration-200 ${
@@ -410,12 +502,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 }`}
               >
                 <div
-                  className="relative z-10 flex items-center justify-center transition-transform duration-100"
-                  style={
-                    activeHoldTarget === 'calendar' && dragOffset.y !== 0
-                      ? { transform: `translate3d(0, ${dragOffset.y}px, 0)` }
-                      : undefined
-                  }
+                  ref={(el) => {
+                    dragElRefs.current.calendar = el;
+                  }}
+                  className="relative z-10 flex items-center justify-center will-change-transform"
                 >
                   <CalendarDays
                     className={`w-5 h-5 transition-transform duration-200 ${
@@ -447,7 +537,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
-                <div className="relative z-10 flex items-center justify-center transition-transform duration-100">
+                <div className="relative z-10 flex items-center justify-center">
                   <User
                     className={`w-5 h-5 transition-transform duration-200 ${
                       activeTab === 'profile'
@@ -497,12 +587,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 }`}
               >
                 <div
-                  className="relative z-10 flex items-center justify-center transition-transform duration-100"
-                  style={
-                    activeHoldTarget === 'settings' && dragOffset.y !== 0
-                      ? { transform: `translate3d(0, ${dragOffset.y}px, 0)` }
-                      : undefined
-                  }
+                  ref={(el) => {
+                    dragElRefs.current.settings = el;
+                  }}
+                  className="relative z-10 flex items-center justify-center will-change-transform"
                 >
                   <Settings
                     className={`w-5 h-5 transition-transform duration-200 ${
@@ -527,17 +615,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               >
                 {/* Floating Context Prompt Pill */}
                 <motion.div
-                  initial={{ opacity: 0, y: 12, scale: 0.85 }}
+                  initial={{ opacity: 0, y: 10, scale: 0.9 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 8, scale: 0.85 }}
-                  transition={{ duration: 0.16 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.9 }}
+                  transition={{ duration: 0.14 }}
                   className="absolute right-0 bottom-[calc(100%+144px)] z-50"
                 >
                   <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold whitespace-nowrap border shadow-md backdrop-blur-xl transition-colors duration-150 ${
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold whitespace-nowrap border shadow-md transition-colors duration-150 ${
                       hoveredOrbId
                         ? 'bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-950 dark:border-white'
-                        : 'bg-white/95 dark:bg-[#101013]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/12'
+                        : 'bg-white/95 dark:bg-[#141418]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/12'
                     }`}
                   >
                     {fabStatusLabel}
@@ -546,10 +634,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
                 {/* Orb 1: Entrada / Renda (Left diagonal) */}
                 <motion.div
-                  initial={{ opacity: 0, x: 40, y: 20, scale: 0.45 }}
+                  initial={{ opacity: 0, x: 36, y: 18, scale: 0.6 }}
                   animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: 28, y: 14, scale: 0.45 }}
-                  transition={{ type: 'spring', stiffness: 460, damping: 28, delay: 0.02 }}
+                  exit={{ opacity: 0, x: 24, y: 12, scale: 0.6 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 32, delay: 0.015 }}
                   className="absolute right-[84px] bottom-[calc(100%+26px)] flex flex-col items-center gap-1"
                 >
                   <div
@@ -558,7 +646,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     }}
                     data-testid="bottom-nav-income-orb"
                     data-active={hoveredOrbId === 'income' ? 'true' : 'false'}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-150 ${
+                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-transform duration-150 ${
                       hoveredOrbId === 'income'
                         ? 'scale-115 bg-zinc-900 text-white border border-zinc-800 shadow-[0_10px_28px_rgba(0,0,0,0.28)] ring-4 ring-zinc-900/15 dark:bg-white dark:text-zinc-950 dark:border-white dark:shadow-[0_10px_28px_rgba(255,255,255,0.25)] dark:ring-white/20'
                         : 'liquid-glass-bar text-zinc-900 dark:text-white shadow-lg'
@@ -570,7 +658,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     className={`px-2 py-0.5 rounded-full text-[9px] font-bold tracking-tight whitespace-nowrap border shadow-xs ${
                       hoveredOrbId === 'income'
                         ? 'bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-950 dark:border-white'
-                        : 'bg-white/95 dark:bg-[#101013]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/10'
+                        : 'bg-white/95 dark:bg-[#141418]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/10'
                     }`}
                   >
                     Entrada
@@ -579,10 +667,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
                 {/* Orb 2: Nova Categoria (Top above FAB) */}
                 <motion.div
-                  initial={{ opacity: 0, x: 0, y: 42, scale: 0.45 }}
+                  initial={{ opacity: 0, x: 0, y: 36, scale: 0.6 }}
                   animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: 0, y: 28, scale: 0.45 }}
-                  transition={{ type: 'spring', stiffness: 460, damping: 28, delay: 0.05 }}
+                  exit={{ opacity: 0, x: 0, y: 24, scale: 0.6 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 32, delay: 0.035 }}
                   className="absolute right-[8px] bottom-[calc(100%+72px)] flex flex-col items-center gap-1"
                 >
                   <div
@@ -591,7 +679,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     }}
                     data-testid="bottom-nav-category-orb"
                     data-active={hoveredOrbId === 'category' ? 'true' : 'false'}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-150 ${
+                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-transform duration-150 ${
                       hoveredOrbId === 'category'
                         ? 'scale-115 bg-zinc-900 text-white border border-zinc-800 shadow-[0_10px_28px_rgba(0,0,0,0.28)] ring-4 ring-zinc-900/15 dark:bg-white dark:text-zinc-950 dark:border-white dark:shadow-[0_10px_28px_rgba(255,255,255,0.25)] dark:ring-white/20'
                         : 'liquid-glass-bar text-amber-600 dark:text-amber-400 shadow-lg'
@@ -603,7 +691,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     className={`px-2 py-0.5 rounded-full text-[9px] font-bold tracking-tight whitespace-nowrap border shadow-xs ${
                       hoveredOrbId === 'category'
                         ? 'bg-zinc-900 text-white border-zinc-800 dark:bg-white dark:text-zinc-950 dark:border-white'
-                        : 'bg-white/95 dark:bg-[#101013]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/10'
+                        : 'bg-white/95 dark:bg-[#141418]/95 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-white/10'
                     }`}
                   >
                     Categoria
@@ -614,20 +702,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           </AnimatePresence>
 
           <button
+            ref={(el) => {
+              dragElRefs.current.fab = el;
+            }}
             type="button"
             aria-label="Registrar gasto ou reembolso"
             title="Toque para registrar gasto • Segure para Entrada ou Categoria"
             onPointerDown={(e) => startHoldGesture('fab', e)}
             onClick={() => handleButtonClick('fab', onQuickAddExpense)}
             onContextMenu={(e) => e.preventDefault()}
-            className="relative w-[56px] h-[56px] -translate-y-1 rounded-full liquid-glass-fab text-zinc-950 flex items-center justify-center hover:brightness-105 active:scale-92 transition-transform duration-150 cursor-pointer select-none touch-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/50 dark:focus-visible:ring-white/60"
-            style={
-              activeHoldTarget === 'fab' && (dragOffset.x !== 0 || dragOffset.y !== 0)
-                ? {
-                    transform: `translate3d(${dragOffset.x}px, calc(-0.25rem + ${dragOffset.y}px), 0)`,
-                  }
-                : undefined
-            }
+            className="relative w-[56px] h-[56px] -translate-y-1 rounded-full liquid-glass-fab text-zinc-950 flex items-center justify-center hover:brightness-105 active:scale-92 transition-transform duration-150 cursor-pointer select-none touch-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/50 dark:focus-visible:ring-white/60 will-change-transform"
           >
             <Plus
               className={`w-6 h-6 stroke-[2.75] transition-transform duration-200 ${
@@ -640,3 +724,5 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     </nav>
   );
 };
+
+export const BottomNav = memo(BottomNavComponent);

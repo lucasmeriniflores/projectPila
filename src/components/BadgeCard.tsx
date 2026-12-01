@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Crown, Lock, Check } from 'lucide-react';
 import { BadgeDefinition, UnlockedBadgeState } from '../types/profile';
 import { getBadgeTierIcon } from '../utils/badges';
@@ -9,7 +9,7 @@ interface BadgeCardProps {
   onClick: () => void;
 }
 
-export const BadgeCard: React.FC<BadgeCardProps> = ({
+const BadgeCardComponent: React.FC<BadgeCardProps> = ({
   badgeDef,
   badgeState,
   onClick,
@@ -37,7 +37,7 @@ export const BadgeCard: React.FC<BadgeCardProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative w-full text-left p-3.5 rounded-2xl border transition-all duration-150 cursor-pointer select-none active:scale-[0.98] flex flex-col justify-between gap-2.5 min-h-[112px] ${
+      className={`group relative w-full text-left p-3.5 rounded-2xl border transition-[border-color,opacity,transform] duration-150 cursor-pointer select-none active:scale-[0.98] flex flex-col justify-between gap-2.5 min-h-[112px] ${
         isSpecial && isUnlocked
           ? 'col-span-2 sm:col-span-3 bg-gradient-to-br from-amber-50/70 via-white to-zinc-50 dark:from-amber-950/35 dark:via-[#101013] dark:to-[#101013] border-amber-300/70 dark:border-amber-500/35'
           : isUnlocked
@@ -116,3 +116,5 @@ export const BadgeCard: React.FC<BadgeCardProps> = ({
     </button>
   );
 };
+
+export const BadgeCard = memo(BadgeCardComponent);

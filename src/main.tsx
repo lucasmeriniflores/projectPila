@@ -14,4 +14,27 @@ if (import.meta.env.PROD) {
   });
 }
 
+if (typeof document !== 'undefined') {
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    if (!target) return false;
+    const el =
+      target instanceof Element
+        ? target
+        : (target as Node).parentElement;
+    return Boolean(el?.closest('input, textarea, [contenteditable="true"]'));
+  };
+
+  document.addEventListener('dragstart', (event) => {
+    if (!isEditableTarget(event.target)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('selectstart', (event) => {
+    if (!isEditableTarget(event.target)) {
+      event.preventDefault();
+    }
+  });
+}
+
 createRoot(document.getElementById('root')!).render(<App />);

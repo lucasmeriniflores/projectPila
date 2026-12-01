@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, PiggyBank, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import { formatBRL, MonthComparison } from '../utils/finance';
 import { MonthSummary } from '../types/finance';
@@ -20,7 +20,7 @@ interface SummaryCardsProps {
   resetKey?: string;
 }
 
-export const SummaryCards: React.FC<SummaryCardsProps> = ({
+const SummaryCardsComponent: React.FC<SummaryCardsProps> = ({
   summary,
   currentMonth,
   currentYear,
@@ -374,3 +374,5 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
     </section>
   );
 };
+
+export const SummaryCards = memo(SummaryCardsComponent);

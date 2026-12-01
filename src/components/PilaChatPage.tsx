@@ -24,7 +24,6 @@ import {
   normalizePdfDataUrl,
 } from '../utils/attachmentUtils';
 import { formatBRL, MONTH_NAMES } from '../utils/finance';
-import { triggerHaptic } from '../utils/haptics';
 import { PilaContextInput } from '../utils/pilaBehavior';
 import {
   ApplyPilaActionsResult,
@@ -250,7 +249,6 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
     }
     setAttachmentError('');
     setIsSending(true);
-    triggerHaptic('ai', animationsEnabled);
 
     try {
       const monthContext = buildPilaChatMonthContext(monthData, freeMoney);

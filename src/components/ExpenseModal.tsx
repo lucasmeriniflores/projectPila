@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Plus,
@@ -235,7 +236,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   if (!isRendered) return null;
 
   if (!activeCategory) {
-    return (
+    const emptyNode = (
       <div
         role="dialog"
         aria-modal="true"
@@ -313,6 +314,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         </div>
       </div>
     );
+    return typeof document !== 'undefined' ? createPortal(emptyNode, document.body) : emptyNode;
   }
 
   const isGoalCategory = activeCategory.kind === 'goal';
@@ -487,7 +489,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     ? 'Registrar Reembolso'
     : 'Registrar Gasto';
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
@@ -1068,4 +1070,6 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

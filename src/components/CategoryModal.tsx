@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Trash2, AlertTriangle, PiggyBank, Tag } from 'lucide-react';
 import { Category, CategoryKind } from '../types/finance';
 import { parseBRL } from '../utils/finance';
@@ -121,12 +122,12 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
     });
   };
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="category-modal-title"
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 ${
+      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 ${
         isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
       }`}
       onClick={(e) => {
@@ -403,4 +404,9 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };

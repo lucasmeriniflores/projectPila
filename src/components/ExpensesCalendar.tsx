@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { memo, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Trash2,
@@ -70,7 +71,7 @@ const MONTH_NAMES = [
   'Dezembro',
 ];
 
-export const ExpensesCalendar: React.FC<ExpensesCalendarProps> = ({
+const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
   currentMonth,
   currentYear,
   monthData,
@@ -1172,66 +1173,72 @@ export const ExpensesCalendar: React.FC<ExpensesCalendarProps> = ({
       </div>
 
       {/* Category Picker Sheet */}
-      {isCategoryPickerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 animate-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsCategoryPickerOpen(false);
-          }}
-        >
-          <div className="w-full max-w-sm sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] overflow-hidden shadow-2xl animate-modal-sheet max-h-[80vh] flex flex-col">
-            <div className="p-5 pb-3.5 border-b border-zinc-200/60 dark:border-white/[0.06] flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 font-display">
-                  Em qual categoria você gastou?
-                </h3>
-                <span className="text-[11px] text-zinc-500">
-                  Dia {safeSelectedDay} de {MONTH_NAMES[currentMonth - 1]}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCategoryPickerOpen(false)}
-                aria-label="Fechar"
-                className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05] overflow-y-auto px-5 py-1">
-              {monthData.categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    setIsCategoryPickerOpen(false);
-                    onOpenExpenseModal(cat, selectedDateStr);
-                  }}
-                  className="w-full py-3 -mx-2 px-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-white/[0.03] text-left transition flex items-center justify-between group cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-white/[0.05] flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                      <CategoryIcon name={cat.icon} className="w-4 h-4" />
+      {isCategoryPickerOpen &&
+        (() => {
+          const sheetNode = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 animate-modal-backdrop"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsCategoryPickerOpen(false);
+              }}
+            >
+              <div className="w-full max-w-sm sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] overflow-hidden shadow-2xl animate-modal-sheet max-h-[80vh] flex flex-col">
+                <div className="p-5 pb-3.5 border-b border-zinc-200/60 dark:border-white/[0.06] flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 font-display">
+                      Em qual categoria você gastou?
+                    </h3>
+                    <span className="text-[11px] text-zinc-500">
+                      Dia {safeSelectedDay} de {MONTH_NAMES[currentMonth - 1]}
                     </span>
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
-                        {cat.name}
-                      </span>
-                      <span className="text-[11px] text-zinc-500 block">
-                        Orçado {maskMoney(formatBRL(cat.budgeted), hideValues)}
-                      </span>
-                    </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition shrink-0" />
-                </button>
-              ))}
+                  <button
+                    type="button"
+                    onClick={() => setIsCategoryPickerOpen(false)}
+                    aria-label="Fechar"
+                    className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05] overflow-y-auto px-5 py-1">
+                  {monthData.categories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setIsCategoryPickerOpen(false);
+                        onOpenExpenseModal(cat, selectedDateStr);
+                      }}
+                      className="w-full py-3 -mx-2 px-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-white/[0.03] text-left transition flex items-center justify-between group cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-white/[0.05] flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
+                          <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
+                            {cat.name}
+                          </span>
+                          <span className="text-[11px] text-zinc-500 block">
+                            Orçado {maskMoney(formatBRL(cat.budgeted), hideValues)}
+                          </span>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+          return typeof document !== 'undefined' ? createPortal(sheetNode, document.body) : sheetNode;
+        })()}
     </div>
   );
 };
+
+export const ExpensesCalendar = memo(ExpensesCalendarComponent);

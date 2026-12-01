@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   PilaActivity,
   PilaDespairLevel,
@@ -6,7 +6,6 @@ import {
   PilaReactionPolarity,
   clampPilaEyeOffset,
 } from '../utils/pilaBehavior';
-import { triggerHaptic } from '../utils/haptics';
 
 export interface PilaMascotProps {
   size?: number;
@@ -77,6 +76,7 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
   const [activityTick, setActivityTick] = useState(0);
   const [burstAction, setBurstAction] = useState<'hop' | 'coin-flip' | null>(null);
 
+  const coinClipId = useId();
   const activityStepRef = useRef(0);
   const glanceStepRef = useRef(0);
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -460,7 +460,6 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
     : undefined;
 
   const handleClick = () => {
-    triggerHaptic('tap', animationsEnabled);
     if (canAnimate) {
       if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
       setBurstAction('coin-flip');
@@ -491,10 +490,11 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
       data-pila-despair={isDesperate ? despairLevel : 0}
       data-pila-reaction={resolvedPolarity}
       data-pila-reaction-level={despairLevel}
-      className={`relative inline-flex items-center justify-center select-none will-change-transform ${bodyAnimClass}`}
+      className={`relative inline-flex items-center justify-center select-none bg-transparent ${bodyAnimClass}`}
       style={{
         width: size,
         height: size,
+        backgroundColor: 'transparent',
         ...motionStyle,
       }}
     >
@@ -571,7 +571,7 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
           role={interactive ? undefined : 'img'}
           aria-label={interactive ? undefined : ariaLabel}
           aria-hidden={interactive ? true : undefined}
-          className="w-full h-full overflow-visible drop-shadow-[0_1px_2px_rgba(0,0,0,0.12)] dark:drop-shadow-none"
+          className="w-full h-full overflow-visible bg-transparent"
         >
           {/* Celebration sparkles around coin when receiving high income / savings */}
           {isJoyReaction && despairLevel >= 3 && (
@@ -764,11 +764,11 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
           {isSpinningBurst && canAnimate && (
             <g className="pointer-events-none" opacity="0.65">
               <defs>
-                <clipPath id="pila-coin-clip">
+                <clipPath id={coinClipId}>
                   <circle cx="50" cy="50" r="44" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#pila-coin-clip)">
+              <g clipPath={`url(#${coinClipId})`}>
                 <rect
                   x="15"
                   y="-15"
@@ -816,7 +816,11 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
       type="button"
       onClick={handleClick}
       aria-label={ariaLabel}
-      className={`inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/50 dark:focus-visible:ring-white/60 rounded-full active:scale-95 transition-transform ${className}`}
+      style={{
+        backgroundColor: 'transparent',
+        WebkitTapHighlightColor: 'transparent',
+      }}
+      className={`inline-flex items-center justify-center shrink-0 cursor-pointer appearance-none bg-transparent border-0 p-0 shadow-none outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/50 dark:focus-visible:ring-white/60 rounded-full ${className}`}
     >
       {svgElement}
     </button>

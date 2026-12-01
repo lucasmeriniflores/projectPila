@@ -39,7 +39,7 @@ A ideia central combina **orçamento por envelopes digitais**, **metas em cofrin
   - Visualize entradas, gastos reais e aportes guardados em cofrinhos de forma independente, sem confundir investimento com despesa.
 - **Perfil Evolutivo & Conquistas**:
   - Banner de capa que **evolui visualmente** em 5 estágios conforme você desbloqueia insígnias e sobe de nível, acompanhado de recordes históricos e gráfico de evolução dos últimos meses.
-- **Chat com o Pila IA**:
+- **Chat com o Pila IA (Interface estilo ChatGPT)**:
   - Alterne entre o app e o **Pila IA** clicando no ícone do Pila no cabeçalho.
   - Envie uma **print do extrato bancário** (ou descreva gastos por texto): o Pila identifica compras, Pix e entradas, associa às suas categorias existentes ou sugere novas categorias, e **sempre pede sua confirmação** antes de lançar no orçamento.
 - **Privacidade, Backup & Modo Claro/Escuro**:

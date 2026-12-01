@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Plus, Trash2, Check, Repeat } from 'lucide-react';
 import {
   MONTH_NAMES,
@@ -264,12 +265,12 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
 
   const dayOfSelectedDate = parseInt((entryDate || smartDefaultDate).split('-')[2] || '1', 10) || 1;
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="income-modal-title"
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 ${
+      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 ${
         isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
       }`}
       onClick={(e) => {
@@ -648,4 +649,9 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };
