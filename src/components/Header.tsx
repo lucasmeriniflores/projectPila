@@ -18,6 +18,9 @@ interface HeaderProps {
   onTogglePage?: () => void;
 }
 
+const CURRENT_REAL_YEAR = new Date().getFullYear();
+const BASE_SELECTABLE_YEARS = Array.from({ length: 7 }, (_, i) => CURRENT_REAL_YEAR - 3 + i);
+
 const HeaderComponent: React.FC<HeaderProps> = ({
   currentMonth,
   currentYear,
@@ -26,6 +29,7 @@ const HeaderComponent: React.FC<HeaderProps> = ({
   pilaContext,
   animationsEnabled = true,
   pilaCelebrateSignal = 0,
+  activePage = 'app',
   onTogglePage,
 }) => {
   const [isVisible, setIsVisible] = useState(true);
@@ -136,13 +140,13 @@ const HeaderComponent: React.FC<HeaderProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const nowDate = new Date();
-  const baseYear = nowDate.getFullYear();
-  const years = Array.from({ length: 7 }, (_, i) => baseYear - 3 + i);
+  const years = BASE_SELECTABLE_YEARS.includes(currentYear)
+    ? BASE_SELECTABLE_YEARS
+    : Array.from({ length: 7 }, (_, i) => currentYear - 3 + i);
 
   return (
     <header
-      className={`sticky top-0 z-30 transition-transform duration-300 ease-in-out bg-[#fafafa]/85 dark:bg-[#09090b]/85 backdrop-blur-xl border-b border-zinc-200/60 dark:border-white/[0.06] px-4 pb-2 pt-[max(0.6rem,env(safe-area-inset-top))] ${
+      className={`sticky top-0 z-30 transition-transform duration-300 ease-in-out bg-[#fafafa]/95 dark:bg-[#09090b]/95 backdrop-blur-sm border-b border-zinc-200/60 dark:border-white/[0.06] px-4 pb-2 pt-[max(0.6rem,env(safe-area-inset-top))] ${
         isVisible ? 'translate-y-0' : '-translate-y-full'
       }`}
     >
@@ -168,6 +172,7 @@ const HeaderComponent: React.FC<HeaderProps> = ({
               <PilaHeaderCompanion
                 context={pilaContext}
                 animationsEnabled={animationsEnabled}
+                paused={activePage !== 'app'}
                 celebrateSignal={pilaCelebrateSignal}
                 showWordmark
                 activePage="app"

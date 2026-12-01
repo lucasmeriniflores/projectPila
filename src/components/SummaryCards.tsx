@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, PiggyBank, Plus, TrendingDown, TrendingUp } fro
 import { formatBRL, MonthComparison } from '../utils/finance';
 import { MonthSummary } from '../types/finance';
 import { maskMoney } from '../utils/privacy';
-import { useCountUp } from '../hooks/useCountUp';
+import { useCountUpGroup } from '../hooks/useCountUp';
 import { useMountProgress } from '../hooks/useMountProgress';
 import { calculateDailySpendingPace } from '../utils/dailyPace';
 
@@ -68,15 +68,31 @@ const SummaryCardsComponent: React.FC<SummaryCardsProps> = ({
       ? 100
       : 0;
 
-  const animatedIncome = useCountUp(summary.income, animationsEnabled, resetKey);
-  const animatedSpent = useCountUp(summary.totalSpent, animationsEnabled, resetKey);
-  const animatedRemaining = useCountUp(summary.totalRemaining, animationsEnabled, resetKey);
-  const animatedBudgeted = useCountUp(summary.totalBudgeted, animationsEnabled, resetKey);
-  const animatedFreeMoney = useCountUp(summary.freeMoney, animationsEnabled, resetKey);
-  const animatedSavedGoals = useCountUp(summary.totalSavedGoals || 0, animationsEnabled, resetKey);
-  const animatedDailyLimit = useCountUp(pace.dailyRemainingAllowance, animationsEnabled, resetKey);
-  const animatedDailyAverage = useCountUp(pace.actualDailyAverage, animationsEnabled, resetKey);
-  const animatedProjectedSpent = useCountUp(pace.projectedMonthSpent, animationsEnabled, resetKey);
+  const {
+    income: animatedIncome,
+    spent: animatedSpent,
+    remaining: animatedRemaining,
+    budgeted: animatedBudgeted,
+    freeMoney: animatedFreeMoney,
+    savedGoals: animatedSavedGoals,
+    dailyLimit: animatedDailyLimit,
+    dailyAverage: animatedDailyAverage,
+    projectedSpent: animatedProjectedSpent,
+  } = useCountUpGroup(
+    {
+      income: summary.income,
+      spent: summary.totalSpent,
+      remaining: summary.totalRemaining,
+      budgeted: summary.totalBudgeted,
+      freeMoney: summary.freeMoney,
+      savedGoals: summary.totalSavedGoals || 0,
+      dailyLimit: pace.dailyRemainingAllowance,
+      dailyAverage: pace.actualDailyAverage,
+      projectedSpent: pace.projectedMonthSpent,
+    },
+    animationsEnabled,
+    resetKey
+  );
   const animatedPlannedPercent = useMountProgress(plannedPercentage, animationsEnabled, resetKey);
 
   const showHeroDailyHint =

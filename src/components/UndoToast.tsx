@@ -31,7 +31,7 @@ const UndoToastComponent: React.FC<UndoToastProps> = ({ item, onUndo, onDismiss 
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.94 }}
               transition={{ type: 'spring', stiffness: 460, damping: 30 }}
-              className="pointer-events-auto w-full max-w-sm rounded-2xl bg-zinc-900/95 dark:bg-[#17171d]/95 text-white border border-white/12 shadow-xl backdrop-blur-xl px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+              className="pointer-events-auto w-full max-w-sm rounded-2xl bg-zinc-900/98 dark:bg-[#17171d]/98 text-white border border-white/12 shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-2.5"
             >
               <span className="text-xs font-medium text-zinc-100 truncate font-sans">
                 {item.message}

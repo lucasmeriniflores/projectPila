@@ -4,7 +4,7 @@ import { formatBRL, formatShortBRDate } from '../utils/finance';
 import { Category, Expense } from '../types/finance';
 import { CategoryIcon } from './CategoryIcon';
 import { maskMoney } from '../utils/privacy';
-import { useCountUp } from '../hooks/useCountUp';
+import { useCountUpGroup } from '../hooks/useCountUp';
 import { useMountProgress } from '../hooks/useMountProgress';
 import { calculateCategoryDailyAllowance } from '../utils/dailyPace';
 
@@ -77,10 +77,21 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
     ? 'bg-amber-400'
     : 'bg-zinc-900 dark:bg-white';
 
-  const animatedBudgeted = useCountUp(category.budgeted, animationsEnabled, resetKey);
-  const animatedSpent = useCountUp(spent, animationsEnabled, resetKey);
-  const animatedRemaining = useCountUp(Math.abs(remaining), animationsEnabled, resetKey);
-  const animatedAccumulated = useCountUp(totalAccumulated, animationsEnabled, resetKey);
+  const {
+    budgeted: animatedBudgeted,
+    spent: animatedSpent,
+    remaining: animatedRemaining,
+    accumulated: animatedAccumulated,
+  } = useCountUpGroup(
+    {
+      budgeted: category.budgeted,
+      spent,
+      remaining: Math.abs(remaining),
+      accumulated: totalAccumulated,
+    },
+    animationsEnabled,
+    resetKey
+  );
   const animatedPercent = useMountProgress(displayPercentage, animationsEnabled, resetKey);
 
   const expensesCount = category.expenses ? category.expenses.length : 0;
@@ -104,7 +115,7 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
   return (
     <article
       aria-label={`Categoria ${category.name}`}
-      className={`rounded-2xl p-4 space-y-3 transition-all duration-150 ${
+      className={`rounded-2xl p-4 space-y-3 transition-[border-color,box-shadow] duration-150 ${
         isDragging
           ? 'bg-white dark:bg-[#17171c] border-2 border-zinc-900 dark:border-white shadow-xl scale-[1.01] z-30'
           : 'bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/[0.14]'

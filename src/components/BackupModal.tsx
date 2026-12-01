@@ -169,7 +169,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="backup-modal-title"
-      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4 ${
+      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 ${
         isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
       }`}
       onClick={(e) => {

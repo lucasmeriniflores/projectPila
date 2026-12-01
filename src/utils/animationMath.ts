@@ -29,3 +29,30 @@ export function clampProgressPercent(percent: number): number {
   if (!Number.isFinite(percent)) return 0;
   return Math.max(0, Math.min(100, percent));
 }
+
+/**
+ * Interpolates a keyed dictionary of currency values at once using a single eased progress,
+ * allowing components with multiple animated numbers to share one RAF tick and one state commit.
+ */
+export function interpolateCurrencyGroup<T extends Record<string, number>>(
+  starts: T,
+  targets: T,
+  rawProgress: number
+): T {
+  const result: Record<string, number> = {};
+  const eased = rawProgress >= 1 ? 1 : rawProgress <= 0 ? 0 : easeOutCubic(rawProgress);
+
+  for (const key of Object.keys(targets)) {
+    const start = starts[key] ?? 0;
+    const target = targets[key] ?? 0;
+    if (eased >= 1 || Math.abs(target - start) < 0.005) {
+      result[key] = target;
+    } else if (eased <= 0) {
+      result[key] = start;
+    } else {
+      result[key] = Math.round((start + (target - start) * eased) * 100) / 100;
+    }
+  }
+
+  return result as T;
+}

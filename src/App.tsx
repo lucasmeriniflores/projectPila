@@ -90,8 +90,15 @@ export default function App() {
   const [slideDirection, setSlideDirection] = useState<'left' | 'right' | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('budget');
   const [activePage, setActivePage] = useState<'app' | 'chat'>('app');
+  const [hasOpenedChat, setHasOpenedChat] = useState(false);
   const [chatVisitKey, setChatVisitKey] = useState(0);
   const [appVisitKey, setAppVisitKey] = useState(0);
+
+  useEffect(() => {
+    if (!slideDirection) return;
+    const t = window.setTimeout(() => setSlideDirection(null), 260);
+    return () => window.clearTimeout(t);
+  }, [slideDirection, currentMonth, currentYear]);
 
   // Light / Dark theme state
   const [theme, setTheme] = useState<AppTheme>(() => getStoredTheme());
@@ -166,14 +173,20 @@ export default function App() {
   const appDataRef = useRef(appData);
   appDataRef.current = appData;
 
-  // Evaluate badges lazily (debounced) using O(k) structural comparison
+  // Evaluate badges lazily (debounced + idle frame) using O(k) structural comparison
   const isFirstBadgeEvalRef = useRef(true);
   useEffect(() => {
     if (isFirstBadgeEvalRef.current) {
       isFirstBadgeEvalRef.current = false;
       return;
     }
-    const timer = setTimeout(() => {
+    let idleHandle: number | null = null;
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    const runEval = () => {
       const currentProfile = profileRef.current;
       const updatedBadges = evaluateAllBadges(currentProfile, appData);
       if (!areBadgeMapsEqual(currentProfile.unlockedBadges, updatedBadges)) {
@@ -184,8 +197,22 @@ export default function App() {
           return next;
         });
       }
-    }, 300);
-    return () => clearTimeout(timer);
+    };
+
+    const timer = window.setTimeout(() => {
+      if (typeof winWithIdle.requestIdleCallback === 'function') {
+        idleHandle = winWithIdle.requestIdleCallback(runEval, { timeout: 600 });
+      } else {
+        runEval();
+      }
+    }, 320);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleHandle !== null && typeof winWithIdle.cancelIdleCallback === 'function') {
+        winWithIdle.cancelIdleCallback(idleHandle);
+      }
+    };
   }, [appData, profile.username]);
 
   // Unlocked badges count
@@ -1598,6 +1625,9 @@ export default function App() {
   );
 
   const switchToPage = useCallback((target: 'app' | 'chat') => {
+    if (target === 'chat') {
+      setHasOpenedChat(true);
+    }
     setActivePage((prev) => {
       if (prev === target) return prev;
       if (target === 'chat') {
@@ -1612,10 +1642,131 @@ export default function App() {
     }
   }, []);
 
+  const handleBackToApp = useCallback(() => {
+    switchToPage('app');
+  }, [switchToPage]);
+
   const handleTogglePage = useCallback(() => {
     switchToPage(activePage === 'app' ? 'chat' : 'app');
   }, [activePage, switchToPage]);
 
+  const handleSelectMonth = useCallback(
+    (m: number, y: number, dir?: 'left' | 'right') => {
+      setSlideDirection(dir || (m > currentMonth || y > currentYear ? 'right' : 'left'));
+      setCurrentMonth(m);
+      setCurrentYear(y);
+    },
+    [currentMonth, currentYear]
+  );
+
+  const handleOpenIncomeModalDefault = useCallback(() => {
+    setEditingIncomeEntry(null);
+    setIncomeModalDefaultDate(undefined);
+    setIsIncomeModalOpen(true);
+  }, []);
+
+  const handleOpenNewCategoryModal = useCallback(() => {
+    setCategoryModalState({ isOpen: true, category: null });
+  }, []);
+
+  const handleCalendarOpenExpense = useCallback((cat: Category, date?: string) => {
+    setExpenseModalState({
+      isOpen: true,
+      category: cat,
+      allowCategorySelection: false,
+      defaultDate: date,
+      defaultKind: 'expense',
+      editingExpense: null,
+    });
+  }, []);
+
+  const handleCalendarOpenIncome = useCallback((date?: string) => {
+    setEditingIncomeEntry(null);
+    setIncomeModalDefaultDate(date);
+    setIsIncomeModalOpen(true);
+  }, []);
+
+  const handleCalendarEditIncome = useCallback((entry: IncomeEntry) => {
+    setEditingIncomeEntry(entry);
+    setIncomeModalDefaultDate(undefined);
+    setIsIncomeModalOpen(true);
+  }, []);
+
+  const handleUpdateProfileMemo = useCallback(
+    (updater: (prev: UserProfile) => UserProfile) => {
+      setProfile((prev) => {
+        const next = updater(prev);
+        const withBadges = {
+          ...next,
+          unlockedBadges: evaluateAllBadges(next, appDataRef.current),
+        };
+        saveUserProfile(withBadges);
+        return withBadges;
+      });
+    },
+    []
+  );
+
+  const settingsAppData = useMemo(
+    () => ({ ...appData, profile }),
+    [appData, profile]
+  );
+
+  const handleSettingsChangeTheme = useCallback(
+    (nextTheme: AppTheme) => handleThemeChange(nextTheme),
+    [handleThemeChange]
+  );
+
+  const handleOpenTutorial = useCallback(() => {
+    setIsOnboardingOpen(true);
+  }, []);
+
+  const handleQuickAddExpenseNav = useCallback(() => {
+    setExpenseModalState({
+      isOpen: true,
+      category: currentMonthDataRef.current.categories[0] || null,
+      allowCategorySelection: true,
+      defaultKind: 'expense',
+      editingExpense: null,
+    });
+  }, []);
+
+  const handleJumpToTodayNav = useCallback(() => {
+    handleJumpToCurrentMonth();
+    setActiveTab('calendar');
+    setCalendarTodayToken((prev) => prev + 1);
+  }, [handleJumpToCurrentMonth]);
+
+  const handleToggleThemeNav = useCallback(
+    (origin?: ThemeTransitionOrigin) => {
+      handleThemeChange(theme === 'dark' ? 'light' : 'dark', origin);
+    },
+    [handleThemeChange, theme]
+  );
+
+  const handleToggleHideValues = useCallback(() => {
+    setHideValues((prev) => !prev);
+  }, []);
+
+  const cumulativeGoalsById = useMemo(() => {
+    const goalCats = currentMonthData.categories.filter((c) => c.kind === 'goal');
+    if (goalCats.length === 0) return {};
+    const monthsWithCurrent = appData.months[currentKey]
+      ? appData.months
+      : { ...appData.months, [currentKey]: currentMonthData };
+    const result: Record<string, number> = {};
+    for (const cat of goalCats) {
+      result[cat.id] = calculateCumulativeGoalSaved(
+        monthsWithCurrent,
+        cat.name,
+        currentMonth,
+        currentYear
+      );
+    }
+    return result;
+  }, [appData.months, currentKey, currentMonthData, currentMonth, currentYear]);
+
+  const effectiveAnimationsEnabled = animationsEnabled && activePage === 'app';
   const pageResetKey = `${currentKey}-${appVisitKey}`;
 
   return (
@@ -1623,45 +1774,52 @@ export default function App() {
       {/* Opening Splash Screen */}
       <SplashScreen />
 
-      {/* ChatGPT-style Pila IA Page (kept mounted so conversation persists, smooth enter & exit overlay) */}
-      <motion.div
-        initial={false}
-        animate={
-          activePage === 'chat'
-            ? {
-                opacity: 1,
-                y: 0,
-                visibility: 'visible' as const,
-                pointerEvents: 'auto' as const,
-              }
-            : {
-                opacity: 0,
-                y: 22,
-                pointerEvents: 'none' as const,
-                transitionEnd: { visibility: 'hidden' as const },
-              }
-        }
-        transition={
-          animationsEnabled
-            ? {
-                duration: activePage === 'chat' ? 0.24 : 0.18,
-                ease: [0.22, 1, 0.36, 1],
-              }
-            : { duration: 0 }
-        }
-        aria-hidden={activePage !== 'chat'}
-        className="fixed inset-0 z-40 overflow-y-auto flex flex-col bg-[#fafafa] dark:bg-[#09090b] will-change-transform"
-      >
-        <PilaChatPage
-          monthData={currentMonthData}
-          freeMoney={summary.freeMoney}
-          pilaContext={pilaContext}
-          animationsEnabled={animationsEnabled}
-          visitKey={chatVisitKey}
-          onBackToApp={() => switchToPage('app')}
-          onConfirmActions={handleConfirmPilaChatActions}
-        />
-      </motion.div>
+      {/* ChatGPT-style Pila IA Page (lazy-mounted on first open and suspended when hidden) */}
+      {hasOpenedChat && (
+        <motion.div
+          initial={false}
+          animate={
+            activePage === 'chat'
+              ? {
+                  display: 'flex',
+                  opacity: 1,
+                  y: 0,
+                  visibility: 'visible' as const,
+                  pointerEvents: 'auto' as const,
+                }
+              : {
+                  opacity: 0,
+                  y: 22,
+                  pointerEvents: 'none' as const,
+                  transitionEnd: {
+                    visibility: 'hidden' as const,
+                    display: 'none',
+                  },
+                }
+          }
+          transition={
+            animationsEnabled
+              ? {
+                  duration: activePage === 'chat' ? 0.24 : 0.18,
+                  ease: [0.22, 1, 0.36, 1],
+                }
+              : { duration: 0 }
+          }
+          aria-hidden={activePage !== 'chat'}
+          className="fixed inset-0 z-40 overflow-y-auto flex-col bg-[#fafafa] dark:bg-[#09090b]"
+        >
+          <PilaChatPage
+            monthData={currentMonthData}
+            freeMoney={summary.freeMoney}
+            pilaContext={pilaContext}
+            animationsEnabled={animationsEnabled}
+            isActive={activePage === 'chat'}
+            visitKey={chatVisitKey}
+            onBackToApp={handleBackToApp}
+            onConfirmActions={handleConfirmPilaChatActions}
+          />
+        </motion.div>
+      )}
 
       {/* Main Budget App Shell (untransformed so fixed modals always anchor cleanly to viewport) */}
       <div
@@ -1678,16 +1836,11 @@ export default function App() {
         pilaCelebrateSignal={pilaCelebrateSignal}
         activePage={activePage}
         onTogglePage={handleTogglePage}
-        onSelectMonth={(m, y, dir) => {
-          setSlideDirection(dir || (m > currentMonth || y > currentYear ? 'right' : 'left'));
-          setCurrentMonth(m);
-          setCurrentYear(y);
-        }}
+        onSelectMonth={handleSelectMonth}
       />
 
-      {/* Main Content Area with slide animations & horizontal swipe on month change */}
+      {/* Main Content Area with slide animations & horizontal swipe on month change (kept mounted for instant transitions) */}
       <main
-        key={currentKey}
         onTouchStart={(e) => {
           if (e.touches.length !== 1) return;
           const target = e.target as HTMLElement | null;
@@ -1745,16 +1898,10 @@ export default function App() {
                   incomesCount={(currentMonthData.incomes || []).length}
                   comparison={monthComparison}
                   hideValues={hideValues}
-                  animationsEnabled={animationsEnabled}
+                  animationsEnabled={effectiveAnimationsEnabled}
                   resetKey={pageResetKey}
-                  onEditIncome={() => {
-                    setEditingIncomeEntry(null);
-                    setIsIncomeModalOpen(true);
-                  }}
-                  onAddIncome={() => {
-                    setEditingIncomeEntry(null);
-                    setIsIncomeModalOpen(true);
-                  }}
+                  onEditIncome={handleOpenIncomeModalDefault}
+                  onAddIncome={handleOpenIncomeModalDefault}
                 />
 
                 {/* Subtle Negative Free Money Alert */}
@@ -1836,18 +1983,11 @@ export default function App() {
                           freeMoney={summary.freeMoney}
                           cumulativeGoalSaved={
                             category.kind === 'goal'
-                              ? calculateCumulativeGoalSaved(
-                                  appData.months[currentKey]
-                                    ? appData.months
-                                    : { ...appData.months, [currentKey]: currentMonthData },
-                                  category.name,
-                                  currentMonth,
-                                  currentYear
-                                )
+                              ? cumulativeGoalsById[category.id]
                               : undefined
                           }
                           hideValues={hideValues}
-                          animationsEnabled={animationsEnabled}
+                          animationsEnabled={effectiveAnimationsEnabled}
                           resetKey={pageResetKey}
                           currentMonth={currentMonth}
                           currentYear={currentYear}
@@ -1886,43 +2026,16 @@ export default function App() {
                 currentYear={currentYear}
                 monthData={currentMonthData}
                 hideValues={hideValues}
-                animationsEnabled={animationsEnabled}
+                animationsEnabled={effectiveAnimationsEnabled}
                 resetKey={pageResetKey}
                 jumpToTodayToken={calendarTodayToken}
                 onConsumeTodayToken={handleConsumeTodayToken}
-                onOpenExpenseModal={(cat, date) =>
-                  setExpenseModalState({
-                    isOpen: true,
-                    category: cat,
-                    allowCategorySelection: false,
-                    defaultDate: date,
-                    defaultKind: 'expense',
-                    editingExpense: null,
-                  })
-                }
-                onOpenCategoryModal={() =>
-                  setCategoryModalState({ isOpen: true, category: null })
-                }
-                onEditExpense={(cat, exp) =>
-                  setExpenseModalState({
-                    isOpen: true,
-                    category: cat,
-                    allowCategorySelection: true,
-                    editingExpense: exp,
-                    defaultKind: exp.kind === 'refund' ? 'refund' : 'expense',
-                  })
-                }
+                onOpenExpenseModal={handleCalendarOpenExpense}
+                onOpenCategoryModal={handleOpenNewCategoryModal}
+                onEditExpense={handleOpenEditExpense}
                 onDeleteExpense={handleDeleteExpense}
-                onOpenIncomeModal={(date) => {
-                  setEditingIncomeEntry(null);
-                  setIncomeModalDefaultDate(date);
-                  setIsIncomeModalOpen(true);
-                }}
-                onEditIncomeEntry={(entry) => {
-                  setEditingIncomeEntry(entry);
-                  setIncomeModalDefaultDate(undefined);
-                  setIsIncomeModalOpen(true);
-                }}
+                onOpenIncomeModal={handleCalendarOpenIncome}
+                onEditIncomeEntry={handleCalendarEditIncome}
                 onDeleteIncomeEntry={handleDeleteIncomeEntry}
               />
           )}
@@ -1933,26 +2046,16 @@ export default function App() {
                 profile={profile}
                 appData={appData}
                 hideValues={hideValues}
-                animationsEnabled={animationsEnabled}
+                animationsEnabled={effectiveAnimationsEnabled}
                 resetKey={pageResetKey}
-                onUpdateProfile={(updater) => {
-                  setProfile((prev) => {
-                    const next = updater(prev);
-                    const withBadges = {
-                      ...next,
-                      unlockedBadges: evaluateAllBadges(next, appDataRef.current),
-                    };
-                    saveUserProfile(withBadges);
-                    return withBadges;
-                  });
-                }}
+                onUpdateProfile={handleUpdateProfileMemo}
               />
           )}
 
           {/* Aba Configurações */}
           {activeTab === 'settings' && (
               <SettingsView
-                appData={{ ...appData, profile }}
+                appData={settingsAppData}
                 currentMonthData={currentMonthData}
                 recurringTemplates={appData.recurringTemplates || []}
                 onToggleRecurringTemplate={handleToggleRecurringTemplate}
@@ -1963,8 +2066,8 @@ export default function App() {
                 animationsEnabled={animationsEnabled}
                 onToggleAnimations={setAnimationsEnabled}
                 theme={theme}
-                onChangeTheme={(nextTheme) => handleThemeChange(nextTheme)}
-                onOpenTutorial={() => setIsOnboardingOpen(true)}
+                onChangeTheme={handleSettingsChangeTheme}
+                onOpenTutorial={handleOpenTutorial}
               />
           )}
         </div>
@@ -2073,67 +2176,33 @@ export default function App() {
         onDismiss={dismissUndoToast}
       />
 
-      {/* Barra de Navegação Inferior — desliza apenas no eixo Y com opacidade 1 para manter backdrop-filter ativo desde o primeiro frame */}
-      <motion.div
-        initial={false}
-        animate={
-          activePage === 'app'
-            ? { y: 0, visibility: 'visible' as const }
-            : {
-                y: 112,
-                transitionEnd: { visibility: 'hidden' as const },
-              }
-        }
-        transition={
-          animationsEnabled
-            ? {
-                duration: activePage === 'app' ? 0.34 : 0.22,
-                delay: activePage === 'app' ? 0.04 : 0,
-                ease: [0.22, 1, 0.36, 1],
-              }
-            : { duration: 0 }
-        }
+      {/* Barra de Navegação Inferior — desliza suavemente com CSS transform leve sem camada Framer Motion permanente */}
+      <div
         aria-hidden={activePage !== 'app'}
-        className={`fixed bottom-0 left-0 right-0 z-[45] pointer-events-none ${
-          activePage !== 'app' ? '[&_*]:pointer-events-none' : ''
+        className={`fixed bottom-0 left-0 right-0 z-[45] pointer-events-none transition-[transform,visibility] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          animationsEnabled ? 'duration-250' : 'duration-0'
+        } ${
+          activePage === 'app'
+            ? 'translate-y-0 visible'
+            : 'translate-y-28 invisible [&_*]:pointer-events-none'
         }`}
       >
         <BottomNav
           activeTab={activeTab}
           onChangeTab={handleChangeTab}
-          onQuickAddExpense={() =>
-            setExpenseModalState({
-              isOpen: true,
-              category: currentMonthData.categories[0] || null,
-              allowCategorySelection: true,
-              defaultKind: 'expense',
-              editingExpense: null,
-            })
-          }
-          onQuickAddIncome={() => {
-            setEditingIncomeEntry(null);
-            setIncomeModalDefaultDate(undefined);
-            setIsIncomeModalOpen(true);
-          }}
-          onQuickCreateCategory={() =>
-            setCategoryModalState({ isOpen: true, category: null })
-          }
-          onJumpToToday={() => {
-            handleJumpToCurrentMonth();
-            setActiveTab('calendar');
-            setCalendarTodayToken((prev) => prev + 1);
-          }}
+          onQuickAddExpense={handleQuickAddExpenseNav}
+          onQuickAddIncome={handleOpenIncomeModalDefault}
+          onQuickCreateCategory={handleOpenNewCategoryModal}
+          onJumpToToday={handleJumpToTodayNav}
           theme={theme}
-          onToggleTheme={(origin) =>
-            handleThemeChange(theme === 'dark' ? 'light' : 'dark', origin)
-          }
+          onToggleTheme={handleToggleThemeNav}
           hasUnseenCalendarEvents={hasUnseenCalendarMovements}
           unseenBadgesCount={unseenBadgesCount}
           hideValues={hideValues}
-          onToggleHideValues={() => setHideValues((prev) => !prev)}
+          onToggleHideValues={handleToggleHideValues}
           animationsEnabled={animationsEnabled}
         />
-      </motion.div>
+      </div>
     </div>
   );
 }

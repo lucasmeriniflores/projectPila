@@ -26,7 +26,7 @@ export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'full' }> = ({ v
   const modalContent = showGuide && typeof document !== 'undefined' ? (
     createPortal(
       <div
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 dark:bg-black/85 backdrop-blur-sm p-4 animate-modal-backdrop"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 dark:bg-black/85 p-4 animate-modal-backdrop"
         onClick={() => setShowGuide(false)}
         role="dialog"
         aria-modal="true"

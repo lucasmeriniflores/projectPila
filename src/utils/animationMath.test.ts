@@ -4,6 +4,7 @@ import {
   easeOutCubic,
   interpolateCurrencyValue,
   clampProgressPercent,
+  interpolateCurrencyGroup,
 } from './animationMath';
 
 test('easeOutCubic clamps inputs and reaches endpoints accurately', () => {
@@ -27,4 +28,17 @@ test('clampProgressPercent guards against negative, >100, and non-finite inputs'
   assert.equal(clampProgressPercent(64.5), 64.5);
   assert.equal(clampProgressPercent(145), 100);
   assert.equal(clampProgressPercent(Number.NaN), 0);
+});
+
+test('interpolateCurrencyGroup interpolates all keys cleanly with one eased step', () => {
+  const starts = { income: 0, spent: 100, unchanged: 50 };
+  const targets = { income: 2000, spent: 300, unchanged: 50 };
+
+  assert.deepEqual(interpolateCurrencyGroup(starts, targets, 0), starts);
+  assert.deepEqual(interpolateCurrencyGroup(starts, targets, 1), targets);
+
+  const mid = interpolateCurrencyGroup(starts, targets, 0.5);
+  assert.ok(mid.income > 1600 && mid.income < 2000);
+  assert.ok(mid.spent > 250 && mid.spent < 300);
+  assert.equal(mid.unchanged, 50);
 });

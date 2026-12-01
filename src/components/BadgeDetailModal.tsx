@@ -44,7 +44,7 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="badge-modal-title"
-      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 dark:bg-black/80 backdrop-blur-sm ${
+      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 dark:bg-black/80 ${
         isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
       }`}
       onClick={(e) => {

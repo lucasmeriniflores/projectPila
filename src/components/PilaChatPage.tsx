@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUp,
@@ -62,16 +62,18 @@ interface PilaChatPageProps {
   freeMoney: number;
   pilaContext: PilaContextInput;
   animationsEnabled?: boolean;
+  isActive?: boolean;
   visitKey?: number;
   onBackToApp: () => void;
   onConfirmActions: (actions: PilaProposedAction[]) => ApplyPilaActionsResult;
 }
 
-export const PilaChatPage: React.FC<PilaChatPageProps> = ({
+const PilaChatPageComponent: React.FC<PilaChatPageProps> = ({
   monthData,
   freeMoney,
   pilaContext,
   animationsEnabled = true,
+  isActive = true,
   visitKey = 0,
   onBackToApp,
   onConfirmActions,
@@ -91,16 +93,18 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
   const monthLabel = `${MONTH_NAMES[monthData.month - 1]} ${monthData.year}`;
   const shortMonthLabel = `${MONTH_NAMES[monthData.month - 1].slice(0, 3)}/${monthData.year}`;
   const todayIso = formatLocalIsoDate();
-  const paddedMonth = String(monthData.month).padStart(2, '0');
-  const daysCount = new Date(monthData.year, monthData.month, 0).getDate();
-  const monthDayOptions = Array.from({ length: daysCount }, (_, idx) => {
-    const dayStr = String(idx + 1).padStart(2, '0');
-    const iso = `${monthData.year}-${paddedMonth}-${dayStr}`;
-    return {
-      iso,
-      label: iso === todayIso ? `${dayStr}/${paddedMonth} (Hoje)` : `${dayStr}/${paddedMonth}`,
-    };
-  });
+  const monthDayOptions = useMemo(() => {
+    const paddedMonth = String(monthData.month).padStart(2, '0');
+    const daysCount = new Date(monthData.year, monthData.month, 0).getDate();
+    return Array.from({ length: daysCount }, (_, idx) => {
+      const dayStr = String(idx + 1).padStart(2, '0');
+      const iso = `${monthData.year}-${paddedMonth}-${dayStr}`;
+      return {
+        iso,
+        label: iso === todayIso ? `${dayStr}/${paddedMonth} (Hoje)` : `${dayStr}/${paddedMonth}`,
+      };
+    });
+  }, [monthData.year, monthData.month, todayIso]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: animationsEnabled ? 'smooth' : 'auto' });
@@ -553,7 +557,7 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
       className="min-h-screen min-h-[100dvh] bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans"
     >
       {/* Top Minimal Sticky Header */}
-      <header className="sticky top-0 z-30 h-14 bg-[#fafafa]/85 dark:bg-[#09090b]/85 backdrop-blur-2xl border-b border-zinc-200/60 dark:border-white/[0.06] px-4">
+      <header className="sticky top-0 z-30 h-14 bg-[#fafafa]/95 dark:bg-[#09090b]/95 backdrop-blur-sm border-b border-zinc-200/60 dark:border-white/[0.06] px-4">
         <div className="max-w-3xl mx-auto h-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div className="flex items-center justify-start min-w-0">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 whitespace-nowrap font-display">
@@ -566,6 +570,7 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
             <PilaHeaderCompanion
               context={pilaContext}
               animationsEnabled={animationsEnabled}
+              paused={!isActive}
               showWordmark
               activePage="chat"
               onTogglePage={onBackToApp}
@@ -602,6 +607,7 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
                 size={56}
                 mood="happy"
                 animationsEnabled={animationsEnabled}
+                paused={!isActive}
                 interactive
                 ariaLabel="Pila pronto para conversar"
               />
@@ -712,6 +718,7 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
                       size={28}
                       mood={msg.isError ? 'concerned' : 'happy'}
                       animationsEnabled={animationsEnabled}
+                      paused={!isActive}
                       ariaLabel="Pila"
                     />
                   </div>
@@ -1074,6 +1081,7 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
                     size={28}
                     mood="thinking"
                     animationsEnabled={animationsEnabled}
+                    paused={!isActive}
                     ariaLabel="Pila pensando"
                   />
                 </div>
@@ -1207,3 +1215,5 @@ export const PilaChatPage: React.FC<PilaChatPageProps> = ({
     </div>
   );
 };
+
+export const PilaChatPage = memo(PilaChatPageComponent);

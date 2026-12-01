@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { clampProgressPercent } from '../utils/animationMath';
+import { getPrefersReducedMotion } from './useCountUp';
 
 /**
  * Returns 0 on initial frame and transitions to clamped target percentage on the next animation frame
  * so progress bars visually fill up every time a page mounts or `resetKey` changes.
+ * Skips scheduling RAF frames completely when targetPercent <= 0.
  */
 export function useMountProgress(
   targetPercent: number,
@@ -11,15 +13,10 @@ export function useMountProgress(
   resetKey?: string | number
 ): number {
   const clamped = clampProgressPercent(targetPercent);
-  const [ready, setReady] = useState<boolean>(() => !enabled);
+  const [ready, setReady] = useState<boolean>(() => !enabled || clamped <= 0);
 
   useEffect(() => {
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (!enabled || prefersReducedMotion) {
+    if (!enabled || clamped <= 0 || getPrefersReducedMotion()) {
       setReady(true);
       return;
     }
@@ -36,7 +33,7 @@ export function useMountProgress(
       cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
     };
-  }, [enabled, resetKey]);
+  }, [enabled, resetKey, clamped > 0]);
 
   return ready ? clamped : 0;
 }

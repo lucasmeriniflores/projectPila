@@ -61,7 +61,7 @@ export const AvatarSelectorModal: React.FC<AvatarSelectorModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="avatar-selector-title"
-      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 ${
+      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 dark:bg-black/80 p-0 sm:p-4 ${
         isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
       }`}
       onClick={(e) => {

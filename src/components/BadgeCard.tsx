@@ -93,7 +93,7 @@ const BadgeCardComponent: React.FC<BadgeCardProps> = ({
         {!isSpecial && (
           <div className="w-full h-1 rounded-full bg-zinc-200/80 dark:bg-white/[0.07] overflow-hidden" aria-hidden="true">
             <div
-              className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400 transition-all duration-300"
+              className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400 transition-[width] duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>

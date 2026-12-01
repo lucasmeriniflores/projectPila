@@ -726,7 +726,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                     hasExpenses ? (hideValues ? ' Com gasto.' : ` Gastou ${formatBRL(daySpent)}.`) : ''
                   }`}
                   aria-pressed={isSelected}
-                  className={`min-h-[52px] sm:min-h-[58px] rounded-xl flex flex-col items-center justify-between py-1.5 px-1 transition-all duration-150 select-none cursor-pointer relative ${cellStyle}`}
+                  className={`min-h-[52px] sm:min-h-[58px] rounded-xl flex flex-col items-center justify-between py-1.5 px-1 transition-colors duration-150 select-none cursor-pointer relative ${cellStyle}`}
                 >
                   <span
                     className={`text-xs font-semibold font-display leading-none tabular-nums ${
@@ -1179,7 +1179,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
             <div
               role="dialog"
               aria-modal="true"
-              className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4 animate-modal-backdrop"
+              className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 dark:bg-black/80 p-0 sm:p-4 animate-modal-backdrop"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setIsCategoryPickerOpen(false);
               }}

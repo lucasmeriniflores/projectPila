@@ -1,21 +1,22 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { PilaMascot } from './PilaMascot';
 import { PilaContextInput, getPilaMoodFromContext } from '../utils/pilaBehavior';
 
 interface PilaHeaderCompanionProps {
   context: PilaContextInput;
   animationsEnabled?: boolean;
+  paused?: boolean;
   celebrateSignal?: number;
   showWordmark?: boolean;
   activePage?: 'app' | 'chat';
   onTogglePage?: () => void;
 }
 
-export const PilaHeaderCompanion: React.FC<PilaHeaderCompanionProps> = ({
+const PilaHeaderCompanionComponent: React.FC<PilaHeaderCompanionProps> = ({
   context,
   animationsEnabled = true,
+  paused = false,
   celebrateSignal = 0,
   showWordmark = false,
   activePage = 'app',
@@ -25,20 +26,19 @@ export const PilaHeaderCompanion: React.FC<PilaHeaderCompanionProps> = ({
   const isChatPage = activePage === 'chat';
 
   return (
-    <motion.button
+    <button
       type="button"
       data-tour-id={isChatPage ? 'chat-header-pila' : 'header-pila'}
       onClick={() => onTogglePage?.()}
-      whileTap={animationsEnabled ? { scale: 0.94 } : undefined}
-      transition={{ type: 'spring', stiffness: 460, damping: 24 }}
       aria-label={isChatPage ? 'Voltar para o Orçamento' : 'Abrir Chat IA do Pila'}
       title={isChatPage ? 'Toque para voltar ao Orçamento' : 'Toque para abrir o Chat IA do Pila'}
-      className="group relative flex items-center gap-2 rounded-full px-2 py-1 hover:bg-zinc-100/80 dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/40 dark:focus-visible:ring-white/40 whitespace-nowrap shrink-0"
+      className="group relative flex items-center gap-2 rounded-full px-2 py-1 hover:bg-zinc-100/80 dark:hover:bg-white/[0.06] active:scale-95 transition-[transform,background-color] duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/40 dark:focus-visible:ring-white/40 whitespace-nowrap shrink-0"
     >
       <PilaMascot
         size={showWordmark ? 28 : 30}
         mood={isChatPage ? 'happy' : mood}
         animationsEnabled={animationsEnabled}
+        paused={paused}
         celebrateSignal={celebrateSignal}
         ariaLabel=""
         className="shrink-0"
@@ -55,18 +55,10 @@ export const PilaHeaderCompanion: React.FC<PilaHeaderCompanionProps> = ({
             isChatPage ? 'rotate-180' : 'rotate-0'
           }`}
         />
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.span
-            key={isChatPage ? 'App' : 'IA'}
-            initial={animationsEnabled ? { opacity: 0, y: -3 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={animationsEnabled ? { opacity: 0, y: 3 } : undefined}
-            transition={{ duration: 0.14, ease: 'easeOut' }}
-          >
-            {isChatPage ? 'App' : 'IA'}
-          </motion.span>
-        </AnimatePresence>
+        <span>{isChatPage ? 'App' : 'IA'}</span>
       </span>
-    </motion.button>
+    </button>
   );
 };
+
+export const PilaHeaderCompanion = memo(PilaHeaderCompanionComponent);

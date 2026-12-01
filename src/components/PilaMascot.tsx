@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { memo, useEffect, useId, useRef, useState } from 'react';
 import {
   PilaActivity,
   PilaDespairLevel,
@@ -6,11 +6,38 @@ import {
   PilaReactionPolarity,
   clampPilaEyeOffset,
 } from '../utils/pilaBehavior';
+import {
+  getPrefersReducedMotion,
+  subscribePrefersReducedMotion,
+} from '../hooks/useCountUp';
+
+// Shared page visibility subscription across all PilaMascot instances
+const visibilityListeners = new Set<(hidden: boolean) => void>();
+let visibilityListenerAttached = false;
+
+function getIsPageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function subscribePageVisibility(cb: (hidden: boolean) => void): () => void {
+  if (typeof document !== 'undefined' && !visibilityListenerAttached) {
+    visibilityListenerAttached = true;
+    document.addEventListener('visibilitychange', () => {
+      const hidden = document.visibilityState === 'hidden';
+      visibilityListeners.forEach((fn) => fn(hidden));
+    });
+  }
+  visibilityListeners.add(cb);
+  return () => {
+    visibilityListeners.delete(cb);
+  };
+}
 
 export interface PilaMascotProps {
   size?: number;
   mood?: PilaMood;
   animationsEnabled?: boolean;
+  paused?: boolean;
   interactive?: boolean;
   lookTarget?: { x: number; y: number } | null;
   celebrateSignal?: number;
@@ -55,10 +82,11 @@ const NEUTRAL_ACTIVITY_SEQUENCE: PilaActivity[] = [
   'roll-peek',
 ];
 
-export const PilaMascot: React.FC<PilaMascotProps> = ({
+const PilaMascotComponent: React.FC<PilaMascotProps> = ({
   size = 40,
   mood = 'normal',
   animationsEnabled = true,
+  paused = false,
   interactive = false,
   lookTarget = null,
   celebrateSignal = 0,
@@ -81,16 +109,14 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
   const glanceStepRef = useRef(0);
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Respect OS prefers-reduced-motion as well as in-app setting
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setPrefersReducedMotion(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
-    mq.addEventListener?.('change', handler);
-    return () => mq.removeEventListener?.('change', handler);
-  }, []);
+  // Respect OS prefers-reduced-motion & background tab visibility via shared singletons
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    getPrefersReducedMotion()
+  );
+  const [isPageHidden, setIsPageHidden] = useState(() => getIsPageHidden());
+
+  useEffect(() => subscribePrefersReducedMotion(setPrefersReducedMotion), []);
+  useEffect(() => subscribePageVisibility(setIsPageHidden), []);
 
   useEffect(() => {
     return () => {
@@ -98,7 +124,7 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
     };
   }, []);
 
-  const canAnimate = animationsEnabled && !prefersReducedMotion;
+  const canAnimate = animationsEnabled && !prefersReducedMotion && !paused && !isPageHidden;
   const resolvedPolarity: PilaReactionPolarity =
     despairLevel <= 0 ? 'neutral' : reactionPolarity === 'joy' ? 'joy' : 'despair';
   const isJoyReaction = resolvedPolarity === 'joy' && despairLevel > 0;
@@ -403,6 +429,7 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
 
   let bodyAnimClass = '';
   let tiltDeg = 0;
+  const altSuffix = activityTick % 2 === 1 ? '-alt' : '';
 
   if (canAnimate) {
     if (isDesperate && despairLevel >= 2) {
@@ -410,9 +437,9 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
     } else if (isJoyReaction) {
       bodyAnimClass = 'pila-anim-joy';
     } else if (activeState === 'hop') {
-      bodyAnimClass = 'pila-anim-hop';
+      bodyAnimClass = `pila-anim-hop${altSuffix}`;
     } else if (activeState === 'coin-flip') {
-      bodyAnimClass = 'pila-anim-coin-flip';
+      bodyAnimClass = `pila-anim-coin-flip${altSuffix}`;
     } else if (activeState === 'search-scan') {
       bodyAnimClass = 'pila-anim-search-scan';
     } else if (activeState === 'empty-wave') {
@@ -420,7 +447,7 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
     } else if (activeState === 'think-bob') {
       bodyAnimClass = 'pila-anim-think-bob';
     } else if (activeState === 'roll-peek') {
-      bodyAnimClass = 'pila-anim-roll-peek';
+      bodyAnimClass = `pila-anim-roll-peek${altSuffix}`;
     } else if (isSleeping) {
       bodyAnimClass = 'pila-anim-sleep';
     } else if (activeState === 'concerned' || showConcernedExpression) {
@@ -481,11 +508,6 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
 
   const svgElement = (
     <div
-      key={
-        activeState === 'hop' || activeState === 'coin-flip' || activeState === 'roll-peek'
-          ? `pila-act-${activityTick}`
-          : 'pila-idle'
-      }
       data-pila-mood={mood}
       data-pila-despair={isDesperate ? despairLevel : 0}
       data-pila-reaction={resolvedPolarity}
@@ -775,7 +797,7 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
                   width="22"
                   height="130"
                   fill="#ffffff"
-                  className="pila-shine-sweep"
+                  className={`pila-shine-sweep${altSuffix}`}
                 />
               </g>
             </g>
@@ -826,3 +848,5 @@ export const PilaMascot: React.FC<PilaMascotProps> = ({
     </button>
   );
 };
+
+export const PilaMascot = memo(PilaMascotComponent);

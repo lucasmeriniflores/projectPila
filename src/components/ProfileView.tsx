@@ -21,7 +21,7 @@ import { AvatarSelectorModal } from './AvatarSelectorModal';
 import { PilaMascot } from './PilaMascot';
 import { formatBRL } from '../utils/finance';
 import { maskMoney } from '../utils/privacy';
-import { useCountUp } from '../hooks/useCountUp';
+import { useCountUpGroup } from '../hooks/useCountUp';
 import { useMountProgress } from '../hooks/useMountProgress';
 import { forceUnlockBodyScroll } from '../utils/scrollLock';
 
@@ -62,14 +62,21 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
     [profile, appData]
   );
 
-  const animatedMaxIncome = useCountUp(overview.maxIncome, animationsEnabled, resetKey);
-  const animatedMaxSpent = useCountUp(overview.maxSpent, animationsEnabled, resetKey);
-  const animatedSavedGoals = useCountUp(
-    overview.totalSavedGoalsAllTime,
+  const {
+    maxIncome: animatedMaxIncome,
+    maxSpent: animatedMaxSpent,
+    savedGoals: animatedSavedGoals,
+    bestNet: animatedBestNet,
+  } = useCountUpGroup(
+    {
+      maxIncome: overview.maxIncome,
+      maxSpent: overview.maxSpent,
+      savedGoals: overview.totalSavedGoalsAllTime,
+      bestNet: overview.bestNetAmount,
+    },
     animationsEnabled,
     resetKey
   );
-  const animatedBestNet = useCountUp(overview.bestNetAmount, animationsEnabled, resetKey);
   const animatedBadgesProgress = useMountProgress(
     overview.badgesProgressPct,
     animationsEnabled,
@@ -610,14 +617,14 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                       >
                         <div className="h-14 w-full flex items-end justify-center gap-1">
                           <div
-                            className="w-2 rounded-t-sm bg-emerald-500/90 dark:bg-emerald-400 transition-all duration-300"
+                            className="w-2 rounded-t-sm bg-emerald-500/90 dark:bg-emerald-400 transition-[height,opacity] duration-300"
                             style={{
                               height: pt.income > 0 ? `${incPct}%` : '4px',
                               opacity: pt.income > 0 ? 1 : 0.25,
                             }}
                           />
                           <div
-                            className="w-2 rounded-t-sm bg-rose-500/90 dark:bg-rose-400 transition-all duration-300"
+                            className="w-2 rounded-t-sm bg-rose-500/90 dark:bg-rose-400 transition-[height,opacity] duration-300"
                             style={{
                               height: pt.spent > 0 ? `${spentPct}%` : '4px',
                               opacity: pt.spent > 0 ? 1 : 0.25,

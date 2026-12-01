@@ -104,7 +104,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
     >
       <div className="w-full h-8" />
 
-      <div className="absolute w-72 h-72 rounded-full bg-zinc-900/5 dark:bg-white/[0.06] blur-[90px] pointer-events-none top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+      <div className="absolute w-72 h-72 rounded-full bg-[radial-gradient(circle,rgba(24,24,27,0.06)_0%,transparent_70%)] dark:bg-[radial-gradient(circle,rgba(255,255,255,0.06)_0%,transparent_70%)] pointer-events-none top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
 
       <div
         ref={logoRef}

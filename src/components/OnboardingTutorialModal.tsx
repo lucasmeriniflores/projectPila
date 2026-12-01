@@ -356,7 +356,7 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
       {/* Click shield over background UI */}
       <div
         aria-hidden="true"
-        className={`fixed inset-0 ${layout ? 'bg-transparent' : 'bg-zinc-950/72 backdrop-blur-[2px]'}`}
+        className={`fixed inset-0 ${layout ? 'bg-transparent' : 'bg-zinc-950/75'}`}
       />
 
       {/* Live Spotlight Cutout around highlighted UI element */}
@@ -413,7 +413,7 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
               className="h-1.5 rounded-full overflow-hidden bg-zinc-200 dark:bg-zinc-800 cursor-pointer"
             >
               <div
-                className={`h-full transition-all duration-300 ${
+                className={`h-full transition-colors duration-300 ${
                   idx <= currentStepIndex ? 'bg-zinc-900 dark:bg-white' : 'bg-transparent'
                 }`}
               />
@@ -472,7 +472,7 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
                 type="button"
                 onClick={() => setCurrentStepIndex(idx)}
                 aria-label={`Ir para passo ${idx + 1}`}
-                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                className={`h-1.5 rounded-full transition-[width,background-color] duration-150 cursor-pointer ${
                   idx === currentStepIndex
                     ? 'w-4 bg-zinc-900 dark:bg-white'
                     : 'w-1.5 bg-zinc-300 dark:bg-zinc-700 hover:bg-zinc-400 dark:hover:bg-zinc-500'
