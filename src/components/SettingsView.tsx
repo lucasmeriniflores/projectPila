@@ -10,20 +10,12 @@ import {
   FileSpreadsheet,
   Sun,
   Moon,
-  Trash2,
-  Pause,
-  Play,
-  Edit2,
-  Check,
-  X,
 } from 'lucide-react';
-import { AppData, MonthData, RecurringTemplate } from '../types/finance';
+import { AppData, MonthData } from '../types/finance';
 import {
   countSavedMonths,
   exportDataAsJSON,
-  formatBRL,
   MONTH_NAMES,
-  parseBRL,
   validateAndParseImportJSON,
 } from '../utils/finance';
 import { exportMonthSummaryAsXLSX } from '../utils/excelExport';
@@ -33,13 +25,6 @@ import { AppTheme } from '../utils/theme';
 interface SettingsViewProps {
   appData: AppData;
   currentMonthData: MonthData;
-  recurringTemplates?: RecurringTemplate[];
-  onToggleRecurringTemplate?: (id: string) => void;
-  onUpdateRecurringTemplate?: (
-    id: string,
-    updates: { name: string; amount: number; dayOfMonth: number; categoryName?: string }
-  ) => void;
-  onDeleteRecurringTemplate?: (id: string) => void;
   onImport: (newData: AppData) => void;
   onReset: () => void;
   animationsEnabled: boolean;
@@ -52,10 +37,6 @@ interface SettingsViewProps {
 const SettingsViewComponent: React.FC<SettingsViewProps> = ({
   appData,
   currentMonthData,
-  recurringTemplates = [],
-  onToggleRecurringTemplate,
-  onUpdateRecurringTemplate,
-  onDeleteRecurringTemplate,
   onImport,
   onReset,
   animationsEnabled,
@@ -71,12 +52,6 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
   } | null>(null);
   const [showConfirmReset, setShowConfirmReset] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
-
-  const [editingTplId, setEditingTplId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editAmountStr, setEditAmountStr] = useState('');
-  const [editDayStr, setEditDayStr] = useState('1');
-  const [editCategoryName, setEditCategoryName] = useState('');
 
   const totalMonthsCount = countSavedMonths(appData.months);
   const currentMonthLabel =
@@ -220,7 +195,7 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
         <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-display">
           Preferências
         </h3>
-        <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-2xl divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden">
+        <div className="liquid-glass-card rounded-[26px] divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden">
           <div className="px-4 py-3.5 flex items-center justify-between gap-3">
             <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
               Aparência
@@ -228,7 +203,7 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
             <div
               role="radiogroup"
               aria-label="Selecionar tema do aplicativo"
-              className="relative grid grid-cols-2 p-1 rounded-full bg-zinc-100 dark:bg-[#09090c] transition-colors duration-300"
+              className="relative grid grid-cols-2 p-1 rounded-full bg-zinc-900/[0.05] dark:bg-white/[0.05] border border-zinc-200/50 dark:border-white/[0.08] transition-colors duration-300"
             >
               {/* Smooth sliding pill thumb */}
               <div aria-hidden="true" className="pointer-events-none absolute inset-1">
@@ -239,7 +214,7 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
                     transform: `translate3d(${theme === 'dark' ? '100%' : '0%'}, 0, 0)`,
                   }}
                 >
-                  <div className="w-full h-full rounded-full bg-white dark:bg-[#1e1e26] border border-zinc-200/70 dark:border-white/[0.08] shadow-xs transition-colors duration-300" />
+                  <div className="w-full h-full rounded-full bg-white/95 dark:bg-white/15 border border-zinc-200/70 dark:border-white/[0.12] shadow-xs transition-colors duration-300" />
                 </div>
               </div>
 
@@ -318,7 +293,7 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
         <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-display">
           Dados e Ajuda
         </h3>
-        <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-2xl overflow-hidden divide-y divide-zinc-200/60 dark:divide-white/[0.06]">
+        <div className="liquid-glass-card rounded-[26px] overflow-hidden divide-y divide-zinc-200/60 dark:divide-white/[0.06]">
           <button
             type="button"
             onClick={handleExportExcel}
@@ -410,246 +385,6 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Group 3: Lançamentos Fixos Mensais (hairline-divided rows) */}
-      {recurringTemplates.length > 0 && (
-        <section aria-label="Lançamentos Fixos Mensais" className="space-y-2">
-          <div className="px-0.5 flex items-center justify-between">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-display">
-              Lançamentos Fixos Mensais
-            </h3>
-            <span className="text-[11px] text-zinc-500 font-display tabular-nums">
-              {recurringTemplates.length} {recurringTemplates.length === 1 ? 'regra' : 'regras'}
-            </span>
-          </div>
-
-          <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-2xl divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden">
-            {recurringTemplates.map((tpl) => {
-              const isInc = tpl.type === 'income';
-              const isGoalTpl = tpl.categoryKind === 'goal';
-              const isEditingThis = editingTplId === tpl.id;
-
-              if (isEditingThis) {
-                return (
-                  <div key={tpl.id} className="p-4 bg-zinc-50/70 dark:bg-white/[0.02] space-y-3 animate-accordion">
-                    <div className="space-y-2.5">
-                      <div>
-                        <label className="block text-[10px] font-medium text-zinc-500 mb-1">
-                          Nome / Descrição
-                        </label>
-                        <input
-                          type="text"
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          placeholder="Ex: Netflix, Aporte mensal..."
-                          className="w-full px-3 h-9 rounded-xl bg-white dark:bg-[#09090c] border border-zinc-200 dark:border-white/10 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-[10px] font-medium text-zinc-500 mb-1">
-                            Valor (R$)
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={editAmountStr}
-                            onChange={(e) => setEditAmountStr(e.target.value)}
-                            placeholder="0,00"
-                            className="w-full px-3 h-9 rounded-xl bg-white dark:bg-[#09090c] border border-zinc-200 dark:border-white/10 text-xs text-zinc-900 dark:text-white font-display tabular-nums focus:outline-none focus:border-zinc-900 dark:focus:border-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-medium text-zinc-500 mb-1">
-                            Dia do mês
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={31}
-                            value={editDayStr}
-                            onChange={(e) => setEditDayStr(e.target.value)}
-                            className="w-full px-3 h-9 rounded-xl bg-white dark:bg-[#09090c] border border-zinc-200 dark:border-white/10 text-xs text-zinc-900 dark:text-white font-display tabular-nums focus:outline-none focus:border-zinc-900 dark:focus:border-white"
-                          />
-                        </div>
-                      </div>
-
-                      {!isInc && (currentMonthData.categories || []).length > 0 && (
-                        <div>
-                          <label className="block text-[10px] font-medium text-zinc-500 mb-1">
-                            Categoria / Cofrinho
-                          </label>
-                          <select
-                            value={editCategoryName}
-                            onChange={(e) => setEditCategoryName(e.target.value)}
-                            className="w-full px-3 h-9 rounded-xl bg-white dark:bg-[#09090c] border border-zinc-200 dark:border-white/10 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white"
-                          >
-                            {!currentMonthData.categories.some(
-                              (c) =>
-                                c.name.trim().toLowerCase() === editCategoryName.trim().toLowerCase()
-                            ) &&
-                              editCategoryName && (
-                                <option value={editCategoryName}>{editCategoryName}</option>
-                              )}
-                            {currentMonthData.categories.map((cat) => (
-                              <option key={cat.id} value={cat.name}>
-                                {cat.kind === 'goal' ? `Cofrinho: ${cat.name}` : cat.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setEditingTplId(null)}
-                        className="flex-1 py-2 px-3 rounded-full bg-zinc-200/80 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-300 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        <span>Cancelar</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const parsedAmt = parseBRL(editAmountStr);
-                          const parsedDay = Math.max(
-                            1,
-                            Math.min(31, parseInt(editDayStr, 10) || 1)
-                          );
-                          if (parsedAmt <= 0 || !editName.trim()) {
-                            setStatusMessage({
-                              text: 'Informe um nome e valor maior que zero.',
-                              type: 'error',
-                            });
-                            return;
-                          }
-                          if (onUpdateRecurringTemplate) {
-                            onUpdateRecurringTemplate(tpl.id, {
-                              name: editName.trim(),
-                              amount: parsedAmt,
-                              dayOfMonth: parsedDay,
-                              ...(!isInc
-                                ? { categoryName: editCategoryName.trim() || tpl.categoryName }
-                                : {}),
-                            });
-                            setStatusMessage({
-                              text: `"${editName.trim()}" atualizado neste mês e nos próximos.`,
-                              type: 'success',
-                            });
-                          }
-                          setEditingTplId(null);
-                        }}
-                        className="flex-1 py-2 px-3 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-200 dark:text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition"
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>Salvar</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div
-                  key={tpl.id}
-                  className={`px-4 py-3 flex items-center justify-between gap-2 transition ${
-                    tpl.active ? '' : 'opacity-65'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
-                      {tpl.name}
-                    </span>
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-display block mt-0.5 tabular-nums">
-                      <span
-                        className={
-                          isInc
-                            ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                            : isGoalTpl
-                            ? 'text-cyan-600 dark:text-cyan-400 font-medium'
-                            : 'text-rose-600 dark:text-rose-400 font-medium'
-                        }
-                      >
-                        {isInc
-                          ? 'Entrada'
-                          : isGoalTpl
-                          ? `Cofrinho · ${tpl.categoryName || 'Meta'}`
-                          : tpl.categoryName || 'Gasto'}
-                      </span>
-                      {' · '}
-                      <span className={tpl.active ? '' : 'text-amber-600 dark:text-amber-400'}>
-                        {tpl.active ? 'Ativo' : 'Pausado'}
-                      </span>
-                      {' · '}Dia {tpl.dayOfMonth} · {formatBRL(tpl.amount)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {onUpdateRecurringTemplate && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTplId(tpl.id);
-                          setEditName(tpl.name);
-                          setEditAmountStr(String(tpl.amount));
-                          setEditDayStr(String(tpl.dayOfMonth));
-                          setEditCategoryName(tpl.categoryName || '');
-                        }}
-                        aria-label={`Editar fixo ${tpl.name}`}
-                        title="Editar recorrência"
-                        className="p-2 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {onToggleRecurringTemplate && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const willPause = tpl.active;
-                          onToggleRecurringTemplate(tpl.id);
-                          setStatusMessage({
-                            text: willPause
-                              ? `"${tpl.name}" pausado.`
-                              : `"${tpl.name}" reativado.`,
-                            type: 'success',
-                          });
-                        }}
-                        aria-label={tpl.active ? `Pausar ${tpl.name}` : `Retomar ${tpl.name}`}
-                        title={tpl.active ? 'Pausar recorrência' : 'Retomar recorrência'}
-                        className="p-2 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-                      >
-                        {tpl.active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
-                    {onDeleteRecurringTemplate && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onDeleteRecurringTemplate(tpl.id);
-                          if (editingTplId === tpl.id) setEditingTplId(null);
-                          setStatusMessage({
-                            text: `Regra fixa "${tpl.name}" removida.`,
-                            type: 'success',
-                          });
-                        }}
-                        aria-label={`Remover fixo ${tpl.name}`}
-                        title="Excluir recorrência"
-                        className="p-2 rounded-full text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {/* Quiet Local Privacy Note */}
       <p className="px-1 flex items-center justify-center gap-2 text-zinc-400 dark:text-zinc-500 text-[11px] text-center">
         <HardDrive className="w-3.5 h-3.5 shrink-0" />
@@ -662,13 +397,13 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={() => setShowConfirmReset(true)}
-            className="w-full py-2.5 px-4 rounded-full bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-200 dark:hover:border-rose-500/30 active:scale-98 text-xs font-medium transition flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-full liquid-glass-card text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-200 dark:hover:border-rose-500/30 active:scale-98 text-xs font-medium transition flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Limpar dados ou reiniciar app</span>
           </button>
         ) : (
-          <div className="bg-white dark:bg-[#101013] border border-rose-200 dark:border-rose-500/30 rounded-2xl p-4 space-y-3 animate-accordion">
+          <div className="liquid-glass-card border-rose-200/80 dark:border-rose-500/30 rounded-[26px] p-4 space-y-3 animate-accordion">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div>

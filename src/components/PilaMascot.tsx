@@ -45,6 +45,7 @@ export interface PilaMascotProps {
   despairLevel?: PilaDespairLevel;
   despairIntensity?: number;
   reactionPolarity?: PilaReactionPolarity;
+  isHoldingPrivacy?: boolean;
   onTap?: () => void;
   className?: string;
   ariaLabel?: string;
@@ -94,6 +95,7 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
   despairLevel = 0,
   despairIntensity = 0,
   reactionPolarity = 'neutral',
+  isHoldingPrivacy = false,
   onTap,
   className = '',
   ariaLabel = 'Mascote Pila',
@@ -363,14 +365,16 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
 
   const leftEyeScaleY = isDesperate
     ? leftClosed
-      ? 0.14
+      ? 0.1
       : despairEyeScaleY
     : isJoyReaction
     ? leftClosed
-      ? 0.14
+      ? 0.1
       : joyEyeScaleY
     : leftClosed
-    ? 0.14
+    ? 0.1
+    : isHoldingPrivacy
+    ? 0.52
     : showConcernedExpression
     ? 0.92
     : mood === 'happy' || burstAction || externalWink
@@ -379,14 +383,16 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
 
   const leftEyeScaleX = isDesperate
     ? leftClosed
-      ? 1.12
+      ? 1.14
       : despairEyeScaleX
     : isJoyReaction
     ? leftClosed
-      ? 1.12
+      ? 1.14
       : joyEyeScaleX
     : leftClosed
-    ? 1.12
+    ? 1.14
+    : isHoldingPrivacy
+    ? 1.07
     : showConcernedExpression
     ? 1.04
     : mood === 'happy' || burstAction || externalWink
@@ -395,14 +401,16 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
 
   const rightEyeScaleY = isDesperate
     ? rightClosed
-      ? 0.14
+      ? 0.1
       : despairEyeScaleY
     : isJoyReaction
     ? rightClosed
-      ? 0.14
+      ? 0.1
       : joyEyeScaleY
     : rightClosed
-    ? 0.14
+    ? 0.1
+    : isHoldingPrivacy
+    ? 0.52
     : showConcernedExpression
     ? 0.92
     : mood === 'happy' || burstAction
@@ -411,16 +419,18 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
 
   const rightEyeScaleX = isDesperate
     ? rightClosed
-      ? 1.12
+      ? 1.14
       : despairEyeScaleX
     : isJoyReaction
     ? rightClosed
-      ? 1.12
+      ? 1.14
       : joyEyeScaleX
     : rightClosed
     ? externalWink
       ? 1.18
-      : 1.12
+      : 1.14
+    : isHoldingPrivacy
+    ? 1.07
     : showConcernedExpression
     ? 1.04
     : mood === 'happy' || burstAction
@@ -643,8 +653,8 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
           {/* Facial features (Eyes & Brows ONLY — strictly mouthless) */}
           <g
             style={{
-              transform: `translate(${isSleeping ? 0 : resolvedLook.x}px, ${
-                isSleeping ? 1.5 : resolvedLook.y
+              transform: `translate(${isSleeping || isPrivacyClosed ? 0 : resolvedLook.x}px, ${
+                isSleeping ? 1.5 : isPrivacyClosed ? 0.5 : resolvedLook.y
               }px)`,
               transition: canAnimate
                 ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
@@ -675,72 +685,108 @@ const PilaMascotComponent: React.FC<PilaMascotProps> = ({
               </g>
             ) : (
               <>
-                {/* Left eye */}
-                <g transform="translate(39 50)">
-                  <ellipse
-                    cx="0"
-                    cy="0"
-                    rx="4.7"
-                    ry="7.6"
-                    fill="#09090b"
-                    style={{
-                      transform: `scale(${leftEyeScaleX}, ${leftEyeScaleY})`,
-                      transition: canAnimate
-                        ? 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)'
-                        : 'none',
-                    }}
-                  />
-                  {/* Shocked hollow pupil at high expense despair */}
-                  {isDesperate && despairLevel >= 3 && (
-                    <circle
-                      cx={despairLevel >= 4 ? -0.5 : 0}
-                      cy={despairLevel >= 4 ? 0.5 : 0}
-                      r={despairLevel >= 4 ? 2 : 1.45}
-                      fill="#ffffff"
+                {/* Open eyes layer (smoothly squishes & fades when entering/exiting privacy mode) */}
+                <g
+                  style={{
+                    opacity: isPrivacyClosed ? 0 : 1,
+                    transition: canAnimate
+                      ? 'opacity 200ms cubic-bezier(0.22, 1, 0.36, 1)'
+                      : 'none',
+                  }}
+                >
+                  {/* Left eye */}
+                  <g transform="translate(39 50)">
+                    <ellipse
+                      cx="0"
+                      cy="0"
+                      rx="4.7"
+                      ry="7.6"
+                      fill="#09090b"
+                      style={{
+                        transform: `scale(${leftEyeScaleX}, ${leftEyeScaleY})`,
+                        transition: canAnimate
+                          ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+                          : 'none',
+                      }}
                     />
-                  )}
-                  {/* Cheerful glint highlight for joyful inflows */}
-                  {isJoyReaction && despairLevel >= 1 && !leftClosed && (
-                    <circle
-                      cx="1.3"
-                      cy="-2.5"
-                      r={despairLevel >= 2 ? 1.55 : 1.2}
-                      fill="#ffffff"
+                    {/* Shocked hollow pupil at high expense despair */}
+                    {isDesperate && despairLevel >= 3 && (
+                      <circle
+                        cx={despairLevel >= 4 ? -0.5 : 0}
+                        cy={despairLevel >= 4 ? 0.5 : 0}
+                        r={despairLevel >= 4 ? 2 : 1.45}
+                        fill="#ffffff"
+                      />
+                    )}
+                    {/* Cheerful glint highlight for joyful inflows */}
+                    {isJoyReaction && despairLevel >= 1 && !leftClosed && (
+                      <circle
+                        cx="1.3"
+                        cy="-2.5"
+                        r={despairLevel >= 2 ? 1.55 : 1.2}
+                        fill="#ffffff"
+                      />
+                    )}
+                  </g>
+
+                  {/* Right eye */}
+                  <g transform="translate(61 50)">
+                    <ellipse
+                      cx="0"
+                      cy="0"
+                      rx="4.7"
+                      ry="7.6"
+                      fill="#09090b"
+                      style={{
+                        transform: `scale(${rightEyeScaleX}, ${rightEyeScaleY})`,
+                        transition: canAnimate
+                          ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+                          : 'none',
+                      }}
                     />
-                  )}
+                    {isDesperate && despairLevel >= 3 && (
+                      <circle
+                        cx={despairLevel >= 4 ? 0.5 : 0}
+                        cy={despairLevel >= 4 ? -0.5 : 0}
+                        r={despairLevel >= 4 ? 2 : 1.45}
+                        fill="#ffffff"
+                      />
+                    )}
+                    {isJoyReaction && despairLevel >= 1 && !rightClosed && (
+                      <circle
+                        cx="1.3"
+                        cy="-2.5"
+                        r={despairLevel >= 2 ? 1.55 : 1.2}
+                        fill="#ffffff"
+                      />
+                    )}
+                  </g>
                 </g>
 
-                {/* Right eye */}
-                <g transform="translate(61 50)">
-                  <ellipse
-                    cx="0"
-                    cy="0"
-                    rx="4.7"
-                    ry="7.6"
-                    fill="#09090b"
-                    style={{
-                      transform: `scale(${rightEyeScaleX}, ${rightEyeScaleY})`,
-                      transition: canAnimate
-                        ? 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)'
-                        : 'none',
-                    }}
-                  />
-                  {isDesperate && despairLevel >= 3 && (
-                    <circle
-                      cx={despairLevel >= 4 ? 0.5 : 0}
-                      cy={despairLevel >= 4 ? -0.5 : 0}
-                      r={despairLevel >= 4 ? 2 : 1.45}
-                      fill="#ffffff"
-                    />
-                  )}
-                  {isJoyReaction && despairLevel >= 1 && !rightClosed && (
-                    <circle
-                      cx="1.3"
-                      cy="-2.5"
-                      r={despairLevel >= 2 ? 1.55 : 1.2}
-                      fill="#ffffff"
-                    />
-                  )}
+                {/* Crisp curved closed eyelids (mounted continuously for bidirectional smooth transition) */}
+                <g
+                  data-pila-eyes={isPrivacyClosed ? 'closed' : undefined}
+                  aria-hidden={!isPrivacyClosed}
+                  fill="none"
+                  stroke="#09090b"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  style={{
+                    opacity: isPrivacyClosed ? 1 : 0,
+                    transformOrigin: '50px 51px',
+                    transform: isPrivacyClosed
+                      ? 'scaleY(1) translateY(0px)'
+                      : 'scaleY(0.35) translateY(-1.5px)',
+                    transition: canAnimate
+                      ? isPrivacyClosed
+                        ? 'opacity 220ms cubic-bezier(0.22, 1, 0.36, 1) 40ms, transform 260ms cubic-bezier(0.22, 1, 0.36, 1) 20ms'
+                        : 'opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+                      : 'none',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <path d="M 32 49.5 Q 39 55.5 46 49.5" />
+                  <path d="M 54 49.5 Q 61 55.5 68 49.5" />
                 </g>
 
                 {/* Worried / Concerned / Searching eyebrows */}

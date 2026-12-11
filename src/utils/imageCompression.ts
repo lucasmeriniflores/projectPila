@@ -101,8 +101,8 @@ export async function compressReceiptImageToDataUrl(
   fileOrDataUrl: File | string,
   options: CompressImageOptions = {}
 ): Promise<{ dataUrl: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }> {
-  const { maxWidth = 1280, maxHeight = 2240, quality = 0.86 } = options;
-  const maxBase64DataUrlLength = 1_500_000;
+  const { maxWidth = 1280, maxHeight = 1920, quality = 0.84 } = options;
+  const maxBase64DataUrlLength = 950_000;
 
   return new Promise((resolve, reject) => {
     const img = new Image();

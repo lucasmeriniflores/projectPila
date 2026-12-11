@@ -59,7 +59,7 @@ test('handlePilaChatRequest rejects empty input and invalid image payloads', asy
 });
 
 test('shouldFallbackToNextModel retries across free-tier models on 429/500/503/504/network but not 403/401', () => {
-  assert.deepEqual(FREE_TIER_MODEL_CHAIN, ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+  assert.deepEqual(FREE_TIER_MODEL_CHAIN, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
   assert.equal(shouldFallbackToNextModel(429, 'RESOURCE_EXHAUSTED'), true);
   assert.equal(shouldFallbackToNextModel(500, 'INTERNAL'), true);
   assert.equal(shouldFallbackToNextModel(503, 'high demand'), true);

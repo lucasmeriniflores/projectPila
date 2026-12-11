@@ -1,9 +1,9 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
-import { X, Crown, Check, Lock, Calendar } from 'lucide-react';
+import { Crown, Check, Lock, Calendar } from 'lucide-react';
 import { BadgeDefinition, UnlockedBadgeState } from '../types/profile';
 import { getBadgeTierIcon } from '../utils/badges';
 import { useAnimatedModal } from '../hooks/useAnimatedModal';
+import { ModalShell } from './ModalShell';
 
 interface BadgeDetailModalProps {
   badgeDef: BadgeDefinition | null;
@@ -39,39 +39,38 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
     return <span className="text-3xl select-none leading-none">{icon}</span>;
   };
 
-  const modalNode = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="badge-modal-title"
-      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 dark:bg-black/80 ${
-        isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
-      }`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
-    >
-      <div
-        className={`w-full max-w-sm sm:max-w-md rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[82vh] flex flex-col overflow-hidden ${
-          isClosing ? 'animate-modal-pop-out' : 'animate-modal-pop'
-        }`}
-      >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-200/60 dark:border-white/[0.06] shrink-0">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-display">
-            {badgeDef.categoryLabel}
-            {' · '}
-            {badgeDef.isSpecial
-              ? 'Exclusiva'
-              : `${highestTierNum}/${totalTiers}`}
-          </span>
+  return (
+    <ModalShell
+      isOpen={isOpen}
+      isRendered={isRendered}
+      isClosing={isClosing}
+      onClose={() => handleClose()}
+      titleId="badge-modal-title"
+      title=""
+      variant="center"
+      maxWidthClassName="max-w-sm sm:max-w-md"
+      closeAriaLabel="Fechar modal de conquista"
+      headerLeft={
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-display">
+          {badgeDef.categoryLabel}
+          {' · '}
+          {badgeDef.isSpecial
+            ? 'Exclusiva'
+            : `${highestTierNum}/${totalTiers}`}
+        </span>
+      }
+      footer={
+        <div className="p-4 border-t border-zinc-200/60 dark:border-white/[0.08] shrink-0">
           <button
+            type="button"
             onClick={() => handleClose()}
-            aria-label="Fechar modal de conquista"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
+            className="w-full py-2.5 rounded-full bg-zinc-900/[0.06] hover:bg-zinc-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            Fechar
           </button>
         </div>
+      }
+    >
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5 overscroll-contain">
           <div className="flex flex-col items-center justify-center text-center">
@@ -80,8 +79,8 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
                 badgeDef.isSpecial
                   ? 'bg-gradient-to-br from-amber-50 via-purple-50 to-zinc-100 dark:from-amber-950/70 dark:via-purple-950/60 dark:to-zinc-900/80 ring-2 ring-amber-400/60'
                   : isUnlocked
-                  ? `${currentTier.bgGradient} ring-1 ring-zinc-900/10 dark:ring-white/10`
-                  : 'bg-zinc-100 dark:bg-white/[0.05] text-zinc-400 dark:text-zinc-600'
+                  ? `${currentTier.bgGradient} ring-1 ring-zinc-900/10 dark:ring-white/15`
+                  : 'bg-zinc-900/[0.05] dark:bg-white/[0.06] text-zinc-400 dark:text-zinc-500'
               }`}
             >
               {renderBadgeIcon(highestTierNum)}
@@ -95,7 +94,10 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
                 : 'BLOQUEADO'}
             </span>
 
-            <h3 id="badge-modal-title" className="mt-1 text-base font-bold text-zinc-900 dark:text-white font-display">
+            <h3
+              id="badge-modal-title"
+              className="mt-1 text-base font-bold text-zinc-900 dark:text-white font-display"
+            >
               {isUnlocked ? currentTier.name : badgeDef.title}
             </h3>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mx-auto leading-relaxed">
@@ -110,12 +112,12 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
             )}
           </div>
 
-          <div className="pt-4 border-t border-zinc-200/60 dark:border-white/[0.06]">
+          <div className="pt-4 border-t border-zinc-200/60 dark:border-white/[0.08]">
             <span className="text-[10px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider block mb-1">
               Níveis da Insígnia
             </span>
 
-            <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05]">
+            <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.06]">
               {badgeDef.tiers.map((tier) => {
                 const isTierAchieved = highestTierNum >= tier.tier;
                 const achievedDate = badgeState?.tierHistory?.[tier.tier];
@@ -123,15 +125,13 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
                 return (
                   <div
                     key={tier.tier}
-                    className={`py-3 flex items-start gap-3 ${
-                      isTierAchieved ? '' : 'opacity-60'
-                    }`}
+                    className={`py-3 flex items-start gap-3 ${isTierAchieved ? '' : 'opacity-60'}`}
                   >
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
                         isTierAchieved
                           ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950'
-                          : 'bg-zinc-100 dark:bg-white/[0.06] text-zinc-400 dark:text-zinc-600'
+                          : 'bg-zinc-900/[0.06] dark:bg-white/[0.07] text-zinc-400 dark:text-zinc-500'
                       }`}
                     >
                       {isTierAchieved ? (
@@ -159,22 +159,6 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
             </div>
           </div>
         </div>
-
-        <div className="p-4 border-t border-zinc-200/60 dark:border-white/[0.06] shrink-0">
-          <button
-            type="button"
-            onClick={() => handleClose()}
-            className="w-full py-2.5 rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition cursor-pointer"
-          >
-            Fechar
-          </button>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
-
-  if (typeof document !== 'undefined') {
-    return createPortal(modalNode, document.body);
-  }
-  return modalNode;
 };

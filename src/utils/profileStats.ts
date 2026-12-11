@@ -1,6 +1,13 @@
 import { AppData, MonthData } from '../types/finance';
 import { BadgeDefinition, UserProfile } from '../types/profile';
-import { calculateMonthSummary, getMonthKey, MONTH_NAMES, SHORT_MONTH_NAMES } from './finance';
+import {
+  calculateCumulativeGoalSaved,
+  calculateMonthSummary,
+  getMonthKey,
+  MONTH_NAMES,
+  SHORT_MONTH_NAMES,
+} from './finance';
+import { computeHabitBestStreak } from './lifePlanner';
 import { BADGE_DEFINITIONS, getBadgeTierIcon, isCreatorUsername } from './badges';
 
 export interface MonthlyHistoryPoint {
@@ -31,7 +38,7 @@ export interface ProfileRankInfo {
 }
 
 export interface ProfileBannerEvolution {
-  stageNumber: number; // 1..5, or 6 for creator
+  stageNumber: number;
   stageName: string;
   tierBadgeText: string;
   nextStageHint: string;
@@ -53,6 +60,13 @@ export interface ProfileFinancialOverview {
   totalIncomeAllTime: number;
   totalSpentAllTime: number;
   totalSavedGoalsAllTime: number;
+  totalCofrinhosAccumulated: number;
+  activeCofrinhosCount: number;
+  totalHabitCheckins: number;
+  bestHabitStreak: number;
+  completedAppointmentsCount: number;
+  totalAppointmentsCount: number;
+  cardsAndSubscriptionsCount: number;
   averageSavingsRatePct: number;
   activeMonthsCount: number;
   monthlyHistory: MonthlyHistoryPoint[];
@@ -64,10 +78,8 @@ export interface ProfileFinancialOverview {
   nextMilestone: ProfileNextMilestone | null;
 }
 
-/**
- * Returns chronological list of saved months up to the current real month,
- * matching the same persistence rule as countSavedMonths so browsing future months never inflates stats.
- */
+const ACTIVE_BADGE_IDS = new Set<string>(BADGE_DEFINITIONS.map((b) => b.id));
+
 export function getRelevantProfileMonths(
   months: Record<string, MonthData> | undefined,
   referenceDate: Date = new Date()
@@ -84,7 +96,8 @@ export function getRelevantProfileMonths(
       return (
         (Number(m.income) || 0) > 0 ||
         (m.incomes || []).length > 0 ||
-        (m.categories || []).length > 0
+        (m.categories || []).length > 0 ||
+        (m.directExpenses || []).length > 0
       );
     })
     .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
@@ -101,9 +114,6 @@ function formatFullMonthYear(month: number, year: number): string {
   return `${m} ${year}`;
 }
 
-/**
- * Derives user prestige rank from total unlocked tier points across standard badges.
- */
 export function computeProfileRank(profile: UserProfile): ProfileRankInfo {
   const isCreator = isCreatorUsername(profile.username);
   const standardBadges = BADGE_DEFINITIONS.filter((b) => !b.isSpecial);
@@ -117,7 +127,8 @@ export function computeProfileRank(profile: UserProfile): ProfileRankInfo {
     }
   }
 
-  const progressPct = maxTierPoints > 0 ? Math.min(100, Math.round((tierPoints / maxTierPoints) * 100)) : 0;
+  const progressPct =
+    maxTierPoints > 0 ? Math.min(100, Math.round((tierPoints / maxTierPoints) * 100)) : 0;
 
   if (isCreator) {
     return {
@@ -131,8 +142,8 @@ export function computeProfileRank(profile: UserProfile): ProfileRankInfo {
 
   if (tierPoints >= 32) {
     return {
-      title: 'Titã das Finanças',
-      subtitle: 'Domínio completo de fluxo e reserva',
+      title: 'Mestre Pila',
+      subtitle: 'Rotina, cofrinhos e dinheiro em plena sintonia',
       tierPoints,
       maxTierPoints,
       progressPct,
@@ -150,7 +161,7 @@ export function computeProfileRank(profile: UserProfile): ProfileRankInfo {
   if (tierPoints >= 12) {
     return {
       title: 'Construtor',
-      subtitle: 'Orçamento e metas no trilho',
+      subtitle: 'Cofrinhos e rotina no ritmo certo',
       tierPoints,
       maxTierPoints,
       progressPct,
@@ -167,16 +178,13 @@ export function computeProfileRank(profile: UserProfile): ProfileRankInfo {
   }
   return {
     title: 'Iniciante',
-    subtitle: 'Começando a organizar seus pilas',
+    subtitle: 'Começando a organizar seu dia no Pila',
     tierPoints,
     maxTierPoints,
     progressPct,
   };
 }
 
-/**
- * Evolves the user's Profile Cover Banner visually based on unlocked achievements and rank tier points.
- */
 export function getProfileBannerEvolution(
   unlockedCount: number,
   totalBadges: number,
@@ -190,7 +198,7 @@ export function getProfileBannerEvolution(
       tierBadgeText: `Criador · ${unlockedCount}/${totalBadges} conquistas`,
       nextStageHint: 'Edição exclusiva de fundador Pila',
       bannerBgClass:
-        'bg-gradient-to-br from-zinc-900 via-amber-950/90 to-zinc-950 dark:from-[#120e07] dark:via-[#1f1708] dark:to-[#09090b]',
+        'bg-gradient-to-br from-zinc-900 via-amber-950/90 to-zinc-950 dark:from-[#141008] dark:via-[#221908] dark:to-[#0c0d10]',
       accentGlowClass: 'bg-amber-400/25',
       strokeColor: 'rgba(251, 191, 36, 0.28)',
       textColorClass: 'text-amber-100',
@@ -269,24 +277,18 @@ export function getProfileBannerEvolution(
     tierBadgeText: `Nível 1 · ${tierPoints} pts`,
     nextStageHint: 'Faltam 2 insígnias ou 5 níveis',
     bannerBgClass:
-      'bg-gradient-to-br from-zinc-200 via-zinc-300 to-zinc-200 dark:from-[#16161b] dark:via-[#121216] dark:to-[#0b0b0e]',
-    accentGlowClass: 'bg-zinc-400/20 dark:bg-white/10',
-    strokeColor: 'rgba(113, 113, 122, 0.22)',
+      'bg-gradient-to-br from-emerald-500/20 via-cyan-500/15 to-zinc-200/70 dark:from-emerald-950/60 dark:via-cyan-950/40 dark:to-zinc-900/70',
+    accentGlowClass: 'bg-emerald-400/20 dark:bg-emerald-400/15',
+    strokeColor: 'rgba(16, 185, 129, 0.24)',
     textColorClass: 'text-zinc-900 dark:text-zinc-100',
     subtextColorClass: 'text-zinc-600 dark:text-zinc-400',
     shimmerEnabled: false,
   };
 }
 
-/**
- * Finds the best next achievable badge tier for the user to aim at.
- * Prioritizes badges already started (highestTier > 0) so the user can level them up,
- * or falls back to the first unstarted standard badge.
- */
 export function findNextProfileMilestone(profile: UserProfile): ProfileNextMilestone | null {
   const standardBadges = BADGE_DEFINITIONS.filter((b) => !b.isSpecial);
 
-  // 1. Prefer badges already unlocked that have a next tier available
   let bestStarted: ProfileNextMilestone | null = null;
   let bestUnstarted: ProfileNextMilestone | null = null;
 
@@ -318,9 +320,6 @@ export function findNextProfileMilestone(profile: UserProfile): ProfileNextMiles
   return bestStarted || bestUnstarted;
 }
 
-/**
- * Computes complete financial & gamification overview for the modernized Profile tab.
- */
 export function computeProfileFinancialOverview(
   profile: UserProfile,
   appData: AppData,
@@ -378,6 +377,40 @@ export function computeProfileFinancialOverview(
     }
   }
 
+  const refMonth = referenceDate.getMonth() + 1;
+  const refYear = referenceDate.getFullYear();
+  const refMonthData =
+    appData.months?.[getMonthKey(refMonth, refYear)] ||
+    relevantMonths[relevantMonths.length - 1];
+  const cofrinhoNames = Array.from(
+    new Set(
+      (refMonthData?.categories || [])
+        .filter((c) => c.kind === 'goal')
+        .map((c) => c.name.trim())
+    )
+  );
+  const totalCofrinhosAccumulated = cofrinhoNames.reduce(
+    (sum, name) =>
+      sum + calculateCumulativeGoalSaved(appData.months || {}, name, refMonth, refYear),
+    0
+  );
+
+  const activeHabits = (appData.habits || []).filter((h) => !h.archived);
+  const totalHabitCheckins = (appData.habits || []).reduce(
+    (sum, h) => sum + (h.completedDates?.length || 0),
+    0
+  );
+  const bestHabitStreak = activeHabits.reduce(
+    (max, h) => Math.max(max, computeHabitBestStreak(h)),
+    0
+  );
+
+  const allAppointments = appData.appointments || [];
+  const completedAppointmentsCount = allAppointments.filter((a) => a.done).length;
+  const cardsAndSubscriptionsCount =
+    (appData.creditCards || []).filter((c) => !c.archived).length +
+    (appData.recurringTemplates || []).filter((t) => t.active).length;
+
   const monthlyHistory = historyPoints.slice(-6);
 
   const averageSavingsRatePct =
@@ -385,8 +418,8 @@ export function computeProfileFinancialOverview(
       ? Math.round(((totalIncomeAllTime - totalSpentAllTime) / totalIncomeAllTime) * 100)
       : 0;
 
-  const unlockedCount = Object.values(profile.unlockedBadges || {}).filter(
-    (b) => b && b.highestTier > 0
+  const unlockedCount = Object.entries(profile.unlockedBadges || {}).filter(
+    ([id, b]) => ACTIVE_BADGE_IDS.has(id) && b && b.highestTier > 0
   ).length;
   const totalBadges = BADGE_DEFINITIONS.length;
   const badgesProgressPct =
@@ -410,6 +443,13 @@ export function computeProfileFinancialOverview(
     totalIncomeAllTime,
     totalSpentAllTime,
     totalSavedGoalsAllTime,
+    totalCofrinhosAccumulated,
+    activeCofrinhosCount: cofrinhoNames.length,
+    totalHabitCheckins,
+    bestHabitStreak,
+    completedAppointmentsCount,
+    totalAppointmentsCount: allAppointments.length,
+    cardsAndSubscriptionsCount,
     averageSavingsRatePct,
     activeMonthsCount: relevantMonths.length,
     monthlyHistory,

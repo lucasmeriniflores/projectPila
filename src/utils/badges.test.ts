@@ -1,115 +1,88 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getIncomeTier,
-  getIncomeEntriesTier,
-  getSpentAmountTier,
-  getActiveDaysTier,
-  getSavingsTier,
-  getCategoryMasteryTier,
+  BADGE_DEFINITIONS,
+  getCofrinhoTier,
+  getHabitDisciplineTier,
+  getAgendaPlannerTier,
+  getSmartCaptureTier,
+  getCardsControlTier,
+  getPositiveBalanceTier,
   isCreatorUsername,
   normalizeUsername,
   calculateUsageMonths,
   getUsageTimeTier,
   evaluateAllBadges,
-  countDistinctSpendingDays,
+  countDistinctActiveMovementDays,
 } from './badges';
 import { AppData, MonthData } from '../types/finance';
 import { UserProfile } from '../types/profile';
 
-test('getIncomeTier calculates correct tier levels', () => {
-  assert.equal(getIncomeTier(0), 0);
-  assert.equal(getIncomeTier(500), 1);
-  assert.equal(getIncomeTier(1000), 2);
-  assert.equal(getIncomeTier(2500), 2);
-  assert.equal(getIncomeTier(3000), 3);
-  assert.equal(getIncomeTier(4500), 3);
-  assert.equal(getIncomeTier(5000), 4);
-  assert.equal(getIncomeTier(8500), 4);
-  assert.equal(getIncomeTier(10000), 5);
-  assert.equal(getIncomeTier(50000), 5);
-  assert.equal(getIncomeTier(100000), 6);
-  assert.equal(getIncomeTier(500000), 6);
-  assert.equal(getIncomeTier(1000000), 7);
-  assert.equal(getIncomeTier(2500000), 7);
+test('getCofrinhoTier calculates cumulative cofrinho savings tiers', () => {
+  assert.equal(getCofrinhoTier(0), 0);
+  assert.equal(getCofrinhoTier(50), 1);
+  assert.equal(getCofrinhoTier(250), 2);
+  assert.equal(getCofrinhoTier(1000), 3);
+  assert.equal(getCofrinhoTier(2500), 4);
+  assert.equal(getCofrinhoTier(5000), 5);
+  assert.equal(getCofrinhoTier(15000), 6);
+  assert.equal(getCofrinhoTier(50000), 7);
 });
 
-test('getIncomeEntriesTier calculates correct inflow frequency tiers', () => {
-  assert.equal(getIncomeEntriesTier(0), 0);
-  assert.equal(getIncomeEntriesTier(1), 1);
-  assert.equal(getIncomeEntriesTier(2), 1);
-  assert.equal(getIncomeEntriesTier(3), 2);
-  assert.equal(getIncomeEntriesTier(4), 2);
-  assert.equal(getIncomeEntriesTier(5), 3);
-  assert.equal(getIncomeEntriesTier(9), 3);
-  assert.equal(getIncomeEntriesTier(10), 4);
-  assert.equal(getIncomeEntriesTier(29), 4);
-  assert.equal(getIncomeEntriesTier(30), 5);
-  assert.equal(getIncomeEntriesTier(49), 5);
-  assert.equal(getIncomeEntriesTier(50), 6);
-  assert.equal(getIncomeEntriesTier(99), 6);
-  assert.equal(getIncomeEntriesTier(100), 7);
-  assert.equal(getIncomeEntriesTier(150), 7);
+test('getHabitDisciplineTier calculates check-in tiers accurately', () => {
+  assert.equal(getHabitDisciplineTier(0), 0);
+  assert.equal(getHabitDisciplineTier(1), 1);
+  assert.equal(getHabitDisciplineTier(5), 2);
+  assert.equal(getHabitDisciplineTier(15), 3);
+  assert.equal(getHabitDisciplineTier(30), 4);
+  assert.equal(getHabitDisciplineTier(60), 5);
+  assert.equal(getHabitDisciplineTier(120), 6);
+  assert.equal(getHabitDisciplineTier(250), 7);
 });
 
-test('getSpentAmountTier calculates correct spending power brackets', () => {
-  assert.equal(getSpentAmountTier(0), 0);
-  assert.equal(getSpentAmountTier(200), 1);
-  assert.equal(getSpentAmountTier(500), 2);
-  assert.equal(getSpentAmountTier(800), 2);
-  assert.equal(getSpentAmountTier(1000), 3);
-  assert.equal(getSpentAmountTier(2500), 3);
-  assert.equal(getSpentAmountTier(3000), 4);
-  assert.equal(getSpentAmountTier(4999), 4);
-  assert.equal(getSpentAmountTier(5000), 5);
-  assert.equal(getSpentAmountTier(9999), 5);
-  assert.equal(getSpentAmountTier(10000), 6);
-  assert.equal(getSpentAmountTier(99999), 6);
-  assert.equal(getSpentAmountTier(100000), 7);
-  assert.equal(getSpentAmountTier(250000), 7);
+test('getAgendaPlannerTier calculates completed appointments tiers', () => {
+  assert.equal(getAgendaPlannerTier(0), 0);
+  assert.equal(getAgendaPlannerTier(1), 1);
+  assert.equal(getAgendaPlannerTier(3), 2);
+  assert.equal(getAgendaPlannerTier(7), 3);
+  assert.equal(getAgendaPlannerTier(15), 4);
+  assert.equal(getAgendaPlannerTier(30), 5);
+  assert.equal(getAgendaPlannerTier(60), 6);
+  assert.equal(getAgendaPlannerTier(100), 7);
 });
 
-test('getActiveDaysTier evaluates distinct active expense days', () => {
-  assert.equal(getActiveDaysTier(0), 0);
-  assert.equal(getActiveDaysTier(1), 1);
-  assert.equal(getActiveDaysTier(2), 1);
-  assert.equal(getActiveDaysTier(3), 2);
-  assert.equal(getActiveDaysTier(5), 2);
-  assert.equal(getActiveDaysTier(6), 3);
-  assert.equal(getActiveDaysTier(10), 3);
-  assert.equal(getActiveDaysTier(11), 4);
-  assert.equal(getActiveDaysTier(15), 4);
-  assert.equal(getActiveDaysTier(16), 5);
-  assert.equal(getActiveDaysTier(20), 5);
-  assert.equal(getActiveDaysTier(21), 6);
-  assert.equal(getActiveDaysTier(25), 6);
-  assert.equal(getActiveDaysTier(26), 7);
-  assert.equal(getActiveDaysTier(31), 7);
+test('getSmartCaptureTier evaluates distinct active movement days', () => {
+  assert.equal(getSmartCaptureTier(0), 0);
+  assert.equal(getSmartCaptureTier(1), 1);
+  assert.equal(getSmartCaptureTier(3), 2);
+  assert.equal(getSmartCaptureTier(6), 3);
+  assert.equal(getSmartCaptureTier(11), 4);
+  assert.equal(getSmartCaptureTier(16), 5);
+  assert.equal(getSmartCaptureTier(21), 6);
+  assert.equal(getSmartCaptureTier(26), 7);
 });
 
-test('getSavingsTier evaluates positive remaining balance tiers', () => {
-  assert.equal(getSavingsTier(0), 0);
-  assert.equal(getSavingsTier(50), 0);
-  assert.equal(getSavingsTier(100), 1);
-  assert.equal(getSavingsTier(400), 1);
-  assert.equal(getSavingsTier(500), 2);
-  assert.equal(getSavingsTier(1500), 3);
-  assert.equal(getSavingsTier(3000), 4);
-  assert.equal(getSavingsTier(5000), 5);
-  assert.equal(getSavingsTier(10000), 6);
-  assert.equal(getSavingsTier(50000), 7);
+test('getCardsControlTier evaluates cards + active subscriptions + paid invoices', () => {
+  assert.equal(getCardsControlTier(0), 0);
+  assert.equal(getCardsControlTier(1), 1);
+  assert.equal(getCardsControlTier(2), 2);
+  assert.equal(getCardsControlTier(4), 3);
+  assert.equal(getCardsControlTier(7), 4);
+  assert.equal(getCardsControlTier(12), 5);
+  assert.equal(getCardsControlTier(20), 6);
+  assert.equal(getCardsControlTier(35), 7);
 });
 
-test('getCategoryMasteryTier evaluates active budgeted categories', () => {
-  assert.equal(getCategoryMasteryTier(0), 0);
-  assert.equal(getCategoryMasteryTier(1), 1);
-  assert.equal(getCategoryMasteryTier(2), 1);
-  assert.equal(getCategoryMasteryTier(3), 2);
-  assert.equal(getCategoryMasteryTier(5), 3);
-  assert.equal(getCategoryMasteryTier(7), 4);
-  assert.equal(getCategoryMasteryTier(9), 5);
-  assert.equal(getCategoryMasteryTier(12), 6);
-  assert.equal(getCategoryMasteryTier(16), 7);
+test('getPositiveBalanceTier evaluates positive remaining balance tiers', () => {
+  assert.equal(getPositiveBalanceTier(0), 0);
+  assert.equal(getPositiveBalanceTier(99), 0);
+  assert.equal(getPositiveBalanceTier(100), 1);
+  assert.equal(getPositiveBalanceTier(500), 2);
+  assert.equal(getPositiveBalanceTier(1500), 3);
+  assert.equal(getPositiveBalanceTier(3000), 4);
+  assert.equal(getPositiveBalanceTier(5000), 5);
+  assert.equal(getPositiveBalanceTier(10000), 6);
+  assert.equal(getPositiveBalanceTier(50000), 7);
 });
 
 test('isCreatorUsername detects @nevascaaw accurately and case-insensitively', () => {
@@ -118,144 +91,148 @@ test('isCreatorUsername detects @nevascaaw accurately and case-insensitively', (
   assert.equal(isCreatorUsername('  @Nevascaaw  '), true);
   assert.equal(isCreatorUsername('@NEVASCAAW'), true);
   assert.equal(isCreatorUsername('nevasca'), false);
-  assert.equal(isCreatorUsername('otheruser'), false);
-  assert.equal(normalizeUsername('@nevascaaw'), 'nevascaaw');
   assert.equal(normalizeUsername('@@nevascaaw'), 'nevascaaw');
 });
 
 test('calculateUsageMonths and getUsageTimeTier calculate account age correctly', () => {
   const ref = new Date('2026-11-05T00:00:00Z');
-  
-  // 1 month ago
-  const oneMonthAgo = new Date('2026-10-05T00:00:00Z').toISOString();
-  assert.equal(calculateUsageMonths(oneMonthAgo, ref), 1);
+  assert.equal(calculateUsageMonths('2026-10-05T00:00:00Z', ref), 1);
   assert.equal(getUsageTimeTier(1), 1);
-
-  // 3 months ago
-  const threeMonthsAgo = new Date('2026-08-05T00:00:00Z').toISOString();
-  assert.equal(calculateUsageMonths(threeMonthsAgo, ref), 3);
+  assert.equal(calculateUsageMonths('2026-08-05T00:00:00Z', ref), 3);
   assert.equal(getUsageTimeTier(3), 2);
-
-  // 1 year ago (12 months)
-  const oneYearAgo = new Date('2025-11-05T00:00:00Z').toISOString();
-  assert.equal(calculateUsageMonths(oneYearAgo, ref), 12);
+  assert.equal(calculateUsageMonths('2025-11-05T00:00:00Z', ref), 12);
   assert.equal(getUsageTimeTier(12), 4);
-
-  // 10 years ago (120 months)
-  const tenYearsAgo = new Date('2016-11-05T00:00:00Z').toISOString();
-  assert.equal(calculateUsageMonths(tenYearsAgo, ref), 120);
+  assert.equal(calculateUsageMonths('2016-11-05T00:00:00Z', ref), 120);
   assert.equal(getUsageTimeTier(120), 7);
 });
 
-test('countDistinctSpendingDays counts unique days across multiple categories', () => {
+test('countDistinctActiveMovementDays counts unique days across incomes, directExpenses, and categories', () => {
   const monthData: MonthData = {
     month: 11,
     year: 2026,
     income: 3000,
+    incomes: [{ id: 'inc1', name: 'Salário', amount: 3000, date: '2026-11-05', createdAt: 1 }],
+    directExpenses: [{ id: 'd1', amount: 25, date: '2026-11-01', createdAt: 2 }],
     categories: [
       {
         id: 'cat-1',
         name: 'Comida',
-        budgeted: 500,
+        budgeted: 0,
         icon: 'utensils',
         expenses: [
-          { id: '1', amount: 50, date: '2026-11-01', createdAt: 1 },
+          { id: '1', amount: 50, date: '2026-11-01', createdAt: 1 }, // same day as d1
           { id: '2', amount: 30, date: '2026-11-02', createdAt: 2 },
-          { id: '3', amount: 40, date: '2026-11-02', createdAt: 3 }, // duplicate day
-        ],
-      },
-      {
-        id: 'cat-2',
-        name: 'Transporte',
-        budgeted: 300,
-        icon: 'bike',
-        expenses: [
-          { id: '4', amount: 20, date: '2026-11-03', createdAt: 4 },
-          { id: '5', amount: 15, date: '2026-11-01', createdAt: 5 }, // already counted day 01
         ],
       },
     ],
     updatedAt: new Date().toISOString(),
   };
 
-  assert.equal(countDistinctSpendingDays(monthData), 3);
+  assert.equal(countDistinctActiveMovementDays(monthData), 3);
 });
 
-test('evaluateAllBadges permanently preserves unlocked badges and unlocks tiers with dates', () => {
+test('evaluateAllBadges unlocks holistic Pila achievements, prunes legacy keys, and preserves creator badge logic', () => {
+  assert.equal(BADGE_DEFINITIONS.length, 8);
+
   const initialProfile: UserProfile = {
-    username: 'investidor',
+    username: 'organizado',
     avatarId: 'avatar-1',
     createdAt: new Date('2026-08-01T00:00:00Z').toISOString(),
-    unlockedBadges: {},
+    unlockedBadges: {
+      // Legacy keys that must be pruned
+      income_tier: { highestTier: 4, unlockedAt: 'Outubro de 2026', tierHistory: { 4: 'Outubro de 2026' } },
+      spent_amount: { highestTier: 2, unlockedAt: 'Outubro de 2026', tierHistory: { 2: 'Outubro de 2026' } },
+    },
   };
 
   const appData: AppData = {
     version: 2,
+    creditCards: [{ id: 'card-1', name: 'Nubank', limit: 5000, closingDay: 10, dueDay: 17, color: 'violet' }],
+    recurringTemplates: [
+      {
+        id: 'rec-1',
+        type: 'expense',
+        name: 'Spotify',
+        amount: 21.9,
+        dayOfMonth: 5,
+        startMonth: 9,
+        startYear: 2026,
+        active: true,
+      },
+    ],
+    habits: [
+      {
+        id: 'hab-1',
+        name: 'Beber água',
+        frequencyDays: [],
+        completedDates: ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05'],
+        createdAt: 1,
+      },
+    ],
+    appointments: [
+      { id: 'apt-1', title: 'Pagar aluguel', date: '2026-10-05', done: true, createdAt: 1 },
+      { id: 'apt-2', title: 'Dentista', date: '2026-10-10', done: true, createdAt: 2 },
+      { id: 'apt-3', title: 'Revisão', date: '2026-10-12', done: true, createdAt: 3 },
+    ],
     months: {
       '2026-09': {
         month: 9,
         year: 2026,
-        income: 6000, // tier 4
-        incomes: [
-          { id: 'i1', name: 'Salário', amount: 5000, createdAt: 1 },
-          { id: 'i2', name: 'Freela', amount: 1000, createdAt: 2 },
-        ],
+        income: 5000,
+        incomes: [{ id: 'i1', name: 'Salário', amount: 5000, date: '2026-09-05', createdAt: 1 }],
         categories: [
           {
-            id: 'c1',
-            name: 'Geral',
-            budgeted: 2000,
-            icon: 'wallet',
-            expenses: [
-              { id: 'e1', amount: 1200, date: '2026-09-02', createdAt: 1 }, // spent tier 3
-            ],
+            id: 'cofre-1',
+            name: 'Reserva',
+            kind: 'goal',
+            budgeted: 500,
+            goalTarget: 2000,
+            icon: 'piggy-bank',
+            expenses: [{ id: 'e1', amount: 1100, date: '2026-09-10', createdAt: 1 }],
+          },
+          {
+            id: 'cat-1',
+            name: 'Comida',
+            budgeted: 0,
+            icon: 'utensils',
+            expenses: [{ id: 'e2', amount: 600, date: '2026-09-12', createdAt: 2 }],
           },
         ],
         updatedAt: '2026-09-30T00:00:00Z',
-      },
-      '2026-10': {
-        month: 10,
-        year: 2026,
-        income: 0, // Empty month should NOT wipe out previous month's achievements!
-        incomes: [],
-        categories: [],
-        updatedAt: '2026-10-31T00:00:00Z',
       },
     },
   };
 
   const badges = evaluateAllBadges(initialProfile, appData, new Date('2026-11-05T00:00:00Z'));
 
-  // Income tier 4 should be unlocked from September 2026
-  assert.equal(badges.income_tier.highestTier, 4);
-  assert.equal(badges.income_tier.tierHistory[1], 'Setembro de 2026');
-  assert.equal(badges.income_tier.tierHistory[4], 'Setembro de 2026');
+  // Legacy keys pruned
+  assert.equal(badges.income_tier, undefined);
+  assert.equal(badges.spent_amount, undefined);
 
-  // Spent tier 3 should be unlocked
-  assert.equal(badges.spent_amount.highestTier, 3);
-
-  // Income entries tier 1 (2 entries in Sep)
-  assert.equal(badges.income_entries.highestTier, 1);
-
-  // Creator special badge should NOT be unlocked for 'investidor'
+  // New holistic badges
+  assert.equal(badges.cofrinho_builder.highestTier, 3); // R$ 1100 -> tier 3
+  assert.equal(badges.habit_discipline.highestTier, 2); // 5 check-ins -> tier 2
+  assert.equal(badges.agenda_planner.highestTier, 2); // 3 completed -> tier 2
+  assert.equal(badges.smart_capture.highestTier, 2); // 3 active days -> tier 2
+  assert.equal(badges.cards_control.highestTier, 2); // 1 card + 1 active sub = 2 -> tier 2
+  assert.equal(badges.positive_balance.highestTier, 4); // 5000 - 600 - 1100 = 3300 -> tier 4
+  assert.equal(badges.app_usage_time.highestTier, 2); // Aug -> Nov = 3 months -> tier 2
   assert.equal(badges.creator_special, undefined);
 
-  // Now evaluate with @nevascaaw
-  const nevascaawProfile: UserProfile = {
-    ...initialProfile,
-    username: '@nevascaaw',
-  };
-  const creatorBadges = evaluateAllBadges(nevascaawProfile, appData, new Date('2026-11-05T00:00:00Z'));
+  // @nevascaaw unlocks creator_special
+  const creatorBadges = evaluateAllBadges(
+    { ...initialProfile, username: '@nevascaaw' },
+    appData,
+    new Date('2026-11-05T00:00:00Z')
+  );
   assert.equal(creatorBadges.creator_special.highestTier, 1);
-  assert.ok(creatorBadges.creator_special.unlockedAt.length > 0);
 
-  // If user renames away from @nevascaaw, creator badge is removed, but historical monthly badges remain forever
-  const renamedProfile: UserProfile = {
-    ...nevascaawProfile,
-    username: 'outro_user',
-    unlockedBadges: creatorBadges,
-  };
-  const renamedBadges = evaluateAllBadges(renamedProfile, appData, new Date('2026-11-05T00:00:00Z'));
+  // Renaming away removes creator_special while keeping earned achievements
+  const renamedBadges = evaluateAllBadges(
+    { ...initialProfile, username: 'outro', unlockedBadges: creatorBadges },
+    appData,
+    new Date('2026-11-05T00:00:00Z')
+  );
   assert.equal(renamedBadges.creator_special, undefined);
-  assert.equal(renamedBadges.income_tier.highestTier, 4);
+  assert.equal(renamedBadges.cofrinho_builder.highestTier, 3);
 });

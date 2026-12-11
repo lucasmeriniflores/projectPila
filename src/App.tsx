@@ -1,12 +1,15 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus, Copy, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import {
   AppData,
+  AppointmentItem,
   Category,
   CategoryKind,
+  CreditCard,
   Expense,
   ExpenseKind,
+  HabitItem,
   MonthData,
   IncomeEntry,
   RecurringTemplate,
@@ -14,42 +17,58 @@ import {
 import {
   applyInstallmentsAcrossMonths,
   applyRecurringTemplatesToMonth,
-  calculateCumulativeGoalSaved,
   calculateMonthComparison,
   calculateMonthSummary,
   copyCategoriesFromPreviousMonth,
+  createDefaultSpendingCategories,
   createEmptyMonthData,
+  DEFAULT_CATEGORIES_SEEDED_KEY,
   detachRecurringTemplateFromMonths,
+  ensureDefaultSpendingCategoriesInMonth,
   getMonthKey,
   getNextMonth,
   getPreviousMonth,
   getSmartDefaultDateForMonth,
   loadAppData,
   pauseRecurringTemplateInMonths,
+  resolveMonthPartsFromIsoDate,
   saveAppData,
   shouldAutoApplyRecurringToMonth,
   syncRecurringTemplateInMonths,
   STORAGE_KEY,
 } from './utils/finance';
+import {
+  computeInvoiceMonthKey,
+  computeUpcomingOutflowForMonth,
+  getCardInvoicePaidKey,
+} from './utils/creditCards';
 import { Header } from './components/Header';
+import { HomeView } from './components/HomeView';
 import { SummaryCards } from './components/SummaryCards';
-import { CategoryCard } from './components/CategoryCard';
+import type { QuickEntryDraft } from './components/QuickEntryBar';
+import { FinanceSubTabs, type FinanceSubTab } from './components/FinanceSubTabs';
+import { LedgerList } from './components/LedgerList';
+import { CreditCardsView } from './components/CreditCardsView';
+import { CreditCardModal } from './components/CreditCardModal';
+import { SubscriptionsView } from './components/SubscriptionsView';
+import { LimitsAndGoalsView } from './components/LimitsAndGoalsView';
+import { StatementRaioxView, RaioxImportItem } from './components/StatementRaioxView';
+import { RoutineView } from './components/RoutineView';
+import { MetasView } from './components/MetasView';
 import { CategoryModal } from './components/CategoryModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { IncomeModal } from './components/IncomeModal';
 import { SettingsView } from './components/SettingsView';
 import { OnboardingTutorialModal } from './components/OnboardingTutorialModal';
-import { CopyPreviousMonthBanner } from './components/CopyPreviousMonthBanner';
-import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
+import { applyRaioxItemsToMonths } from './utils/raioxImport';
 import { UndoToast, UndoToastItem } from './components/UndoToast';
-import { Reorder, motion } from 'motion/react';
-import { ReorderableCategoryItem } from './components/ReorderableCategoryItem';
+import { AnimatePresence, motion } from 'motion/react';
 import { BottomNav, ActiveTab } from './components/BottomNav';
 import { ExpensesCalendar } from './components/ExpensesCalendar';
 import { ProfileView } from './components/ProfileView';
 import { UserProfile } from './types/profile';
-import { evaluateAllBadges } from './utils/badges';
+import { BADGE_DEFINITIONS, evaluateAllBadges } from './utils/badges';
 import {
   loadUserProfile,
   saveUserProfile,
@@ -68,12 +87,6 @@ import {
 } from './utils/theme';
 import { getStoredHideValues, setStoredHideValues } from './utils/privacy';
 import { PilaContextInput } from './utils/pilaBehavior';
-import { PilaChatPage } from './components/PilaChatPage';
-import {
-  ApplyPilaActionsResult,
-  applyPilaProposedActionsToMonth,
-  PilaProposedAction,
-} from './utils/pilaChatActions';
 import {
   areBadgeMapsEqual,
   clearOverflowAppDataFromIDB,
@@ -88,11 +101,8 @@ export default function App() {
   const [currentMonth, setCurrentMonth] = useState<number>(() => now.getMonth() + 1);
   const [currentYear, setCurrentYear] = useState<number>(() => now.getFullYear());
   const [slideDirection, setSlideDirection] = useState<'left' | 'right' | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('budget');
-  const [activePage, setActivePage] = useState<'app' | 'chat'>('app');
-  const [hasOpenedChat, setHasOpenedChat] = useState(false);
-  const [chatVisitKey, setChatVisitKey] = useState(0);
-  const [appVisitKey, setAppVisitKey] = useState(0);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [financeSubTab, setFinanceSubTab] = useState<FinanceSubTab>('overview');
 
   useEffect(() => {
     if (!slideDirection) return;
@@ -141,6 +151,16 @@ export default function App() {
         recurringTemplates: prev.recurringTemplates?.length
           ? prev.recurringTemplates
           : idbData.recurringTemplates,
+        creditCards: prev.creditCards?.length
+          ? prev.creditCards
+          : idbData.creditCards,
+        paidInvoices:
+          prev.paidInvoices && Object.keys(prev.paidInvoices).length > 0
+            ? prev.paidInvoices
+            : idbData.paidInvoices,
+        habits: prev.habits?.length ? prev.habits : idbData.habits,
+        appointments: prev.appointments?.length ? prev.appointments : idbData.appointments,
+        goals: prev.goals?.length ? prev.goals : idbData.goals,
         profile: prev.profile || idbData.profile,
       }));
     });
@@ -215,61 +235,13 @@ export default function App() {
     };
   }, [appData, profile.username]);
 
-  // Unlocked badges count
+  // Unlocked badges count (restricted to active badge definitions)
   const unlockedBadgesCount = useMemo(() => {
-    return Object.values(profile.unlockedBadges || {}).filter(
-      (b) => b && b.highestTier > 0
+    const activeIds = new Set<string>(BADGE_DEFINITIONS.map((b) => b.id));
+    return Object.entries(profile.unlockedBadges || {}).filter(
+      ([id, b]) => activeIds.has(id) && b && b.highestTier > 0
     ).length;
   }, [profile.unlockedBadges]);
-
-  // Track last seen badges count so badge pill disappears once user views profile
-  const [lastSeenBadgesCount, setLastSeenBadgesCount] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    return parseInt(localStorage.getItem('sempila_last_seen_badges') || '0', 10);
-  });
-
-  // Whenever user opens profile tab, mark badges as seen
-  useEffect(() => {
-    if (activeTab === 'profile') {
-      setLastSeenBadgesCount(unlockedBadgesCount);
-      localStorage.setItem('sempila_last_seen_badges', String(unlockedBadgesCount));
-    }
-  }, [activeTab, unlockedBadgesCount]);
-
-  const unseenBadgesCount = Math.max(0, unlockedBadgesCount - lastSeenBadgesCount);
-
-  // Total calendar movements (expenses + incomes) across the app data
-  const totalCalendarMovementsCount = useMemo(() => {
-    let count = 0;
-    for (const m of Object.values(appData.months || {})) {
-      count += (m.incomes || []).length;
-      for (const cat of m.categories || []) {
-        count += (cat.expenses || []).length;
-      }
-    }
-    return count;
-  }, [appData.months]);
-
-  // Track last seen calendar movements count so notification dot disappears once user views calendar
-  const [lastSeenCalendarMovements, setLastSeenCalendarMovements] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    return parseInt(localStorage.getItem('sempila_last_seen_calendar_movements') || '0', 10);
-  });
-
-  // Whenever user opens calendar tab, mark calendar movements as seen
-  useEffect(() => {
-    if (activeTab === 'calendar') {
-      setLastSeenCalendarMovements(totalCalendarMovementsCount);
-      localStorage.setItem(
-        'sempila_last_seen_calendar_movements',
-        String(totalCalendarMovementsCount)
-      );
-    }
-  }, [activeTab, totalCalendarMovementsCount]);
-
-  const hasUnseenCalendarMovements =
-    totalCalendarMovementsCount > 0 &&
-    totalCalendarMovementsCount > lastSeenCalendarMovements;
 
   // Animation setting
   const [animationsEnabled, setAnimationsEnabled] = useState<boolean>(() => {
@@ -404,6 +376,8 @@ export default function App() {
   };
 
   const [calendarTodayToken, setCalendarTodayToken] = useState(0);
+  const [homeAppointmentCreateToken, setHomeAppointmentCreateToken] = useState(0);
+  const [homeHabitCreateToken, setHomeHabitCreateToken] = useState(0);
   const [pilaCelebrateSignal, setPilaCelebrateSignal] = useState(0);
   const triggerPilaCelebrate = useCallback(() => {
     setPilaCelebrateSignal((s) => s + 1);
@@ -411,25 +385,37 @@ export default function App() {
   const handleConsumeTodayToken = useCallback(() => setCalendarTodayToken(0), []);
   const handleChangeTab = useCallback((tab: ActiveTab) => {
     setCalendarTodayToken(0);
+    if (tab !== 'calendar') setHomeAppointmentCreateToken(0);
+    if (tab !== 'routine') setHomeHabitCreateToken(0);
     setActiveTab(tab);
   }, []);
 
   const [categoryModalState, setCategoryModalState] = useState<{
     isOpen: boolean;
     category?: Category | null;
+    lockedKind?: CategoryKind;
   }>({ isOpen: false, category: null });
+  const [cardModalState, setCardModalState] = useState<{
+    isOpen: boolean;
+    card: CreditCard | null;
+  }>({ isOpen: false, card: null });
   const [expenseModalState, setExpenseModalState] = useState<{
     isOpen: boolean;
     category: Category | null;
     allowCategorySelection?: boolean;
     defaultDate?: string;
     defaultKind?: ExpenseKind;
+    defaultCardId?: string;
+    defaultAmount?: number;
+    defaultDescription?: string;
+    sourceMonthKey?: string;
     editingExpense?: Expense | null;
   }>({
     isOpen: false,
     category: null,
     allowCategorySelection: false,
     defaultKind: 'expense',
+    defaultCardId: '',
     editingExpense: null,
   });
 
@@ -533,8 +519,12 @@ export default function App() {
   const currentMonthData: MonthData = useMemo(() => {
     const templates = appData.recurringTemplates || [];
     if (templates.length === 0) return rawMonthData;
-    return applyRecurringTemplatesToMonth(rawMonthData, templates).monthData;
-  }, [rawMonthData, appData.recurringTemplates]);
+    return applyRecurringTemplatesToMonth(
+      rawMonthData,
+      templates,
+      appData.creditCards || []
+    ).monthData;
+  }, [rawMonthData, appData.recurringTemplates, appData.creditCards]);
 
   // Auto-apply active monthly recurring templates to persistent state ONLY up to the real current month
   useEffect(() => {
@@ -546,7 +536,11 @@ export default function App() {
 
     const monthBase =
       appData.months[currentKey] || createEmptyMonthData(currentMonth, currentYear, 0);
-    const { changed } = applyRecurringTemplatesToMonth(monthBase, templates);
+    const { changed } = applyRecurringTemplatesToMonth(
+      monthBase,
+      templates,
+      appData.creditCards || []
+    );
     if (!changed) return;
 
     setAppData((prev) => {
@@ -555,7 +549,11 @@ export default function App() {
       }
       const existing =
         prev.months[currentKey] || createEmptyMonthData(currentMonth, currentYear, 0);
-      const applied = applyRecurringTemplatesToMonth(existing, prev.recurringTemplates || []);
+      const applied = applyRecurringTemplatesToMonth(
+        existing,
+        prev.recurringTemplates || [],
+        prev.creditCards || []
+      );
       if (!applied.changed) return prev;
       return {
         ...prev,
@@ -565,7 +563,36 @@ export default function App() {
         },
       };
     });
-  }, [currentKey, currentMonth, currentYear, appData.recurringTemplates, appData.months, now]);
+  }, [
+    currentKey,
+    currentMonth,
+    currentYear,
+    appData.recurringTemplates,
+    appData.creditCards,
+    appData.months,
+    now,
+  ]);
+
+  // Real current calendar month/year (Home "Meu dia" ALWAYS anchors to the real current day/month)
+  const realMonth = now.getMonth() + 1;
+  const realYear = now.getFullYear();
+  const realKey = getMonthKey(realMonth, realYear);
+
+  const realRawMonthData: MonthData = useMemo(() => {
+    return (
+      appData.months[realKey] || createEmptyMonthData(realMonth, realYear, 0)
+    );
+  }, [appData.months, realKey, realMonth, realYear]);
+
+  const realMonthData: MonthData = useMemo(() => {
+    const templates = appData.recurringTemplates || [];
+    if (templates.length === 0) return realRawMonthData;
+    return applyRecurringTemplatesToMonth(
+      realRawMonthData,
+      templates,
+      appData.creditCards || []
+    ).monthData;
+  }, [realRawMonthData, appData.recurringTemplates, appData.creditCards]);
 
   // Previous Month info for copy & comparison features
   const prevMonthInfo = useMemo(
@@ -574,12 +601,26 @@ export default function App() {
   );
   const prevKey = getMonthKey(prevMonthInfo.month, prevMonthInfo.year);
   const prevMonthData = appData.months[prevKey];
-  const hasPrevCategories = !!(prevMonthData && prevMonthData.categories.length > 0);
+  const prevBudgetCategoriesCount = useMemo(
+    () => (prevMonthData?.categories || []).filter((c) => c.kind !== 'goal').length,
+    [prevMonthData]
+  );
+  const hasPrevCategories = prevBudgetCategoriesCount > 0;
 
-  // Financial summary & month-over-month comparison
+  const budgetCategoriesCount = useMemo(
+    () => (currentMonthData.categories || []).filter((c) => c.kind !== 'goal').length,
+    [currentMonthData.categories]
+  );
+
+  // Financial summary, month-over-month comparison & credit card / upcoming outflows
   const summary = useMemo(
     () => calculateMonthSummary(currentMonthData),
     [currentMonthData]
+  );
+
+  const realSummary = useMemo(
+    () => calculateMonthSummary(realMonthData),
+    [realMonthData]
   );
 
   const monthComparison = useMemo(
@@ -587,31 +628,71 @@ export default function App() {
     [currentMonthData, prevMonthData]
   );
 
-  // Total expenses count this month
+  const appDataWithActiveMonth = useMemo(
+    () => ({
+      ...appData,
+      months: {
+        ...appData.months,
+        [currentKey]: currentMonthData,
+      },
+    }),
+    [appData, currentKey, currentMonthData]
+  );
+
+  const appDataWithRealMonth = useMemo(
+    () => ({
+      ...appData,
+      months: {
+        ...appData.months,
+        [realKey]: realMonthData,
+      },
+    }),
+    [appData, realKey, realMonthData]
+  );
+
+  const upcomingOutflow = useMemo(
+    () => computeUpcomingOutflowForMonth(appDataWithActiveMonth, currentMonth, currentYear, now),
+    [appDataWithActiveMonth, currentMonth, currentYear, now]
+  );
+
+  const realUpcomingOutflow = useMemo(
+    () => computeUpcomingOutflowForMonth(appDataWithRealMonth, realMonth, realYear, now),
+    [appDataWithRealMonth, realMonth, realYear, now]
+  );
+
+  const activeCreditCards = useMemo(
+    () => (appData.creditCards || []).filter((c) => !c.archived),
+    [appData.creditCards]
+  );
+
+  // Total expenses count this month (categories + directExpenses)
   const totalExpensesCount = useMemo(() => {
-    return (currentMonthData.categories || []).reduce(
+    const catCount = (currentMonthData.categories || []).reduce(
       (total, cat) => total + (cat.expenses ? cat.expenses.length : 0),
       0
     );
+    return catCount + (currentMonthData.directExpenses || []).length;
   }, [currentMonthData]);
 
-  // Month update helper (materializes virtual recurring items only when user actively saves edits)
-  const updateCurrentMonthData = useCallback(
-    (updater: (prev: MonthData) => MonthData) => {
+  // Month update helper (target month/year or currently viewed month)
+  const updateMonthDataByKey = useCallback(
+    (targetMonth: number, targetYear: number, updater: (prev: MonthData) => MonthData) => {
+      const targetKey = getMonthKey(targetMonth, targetYear);
       setAppData((prev) => {
-        const stored = prev.months[currentKey];
+        const stored = prev.months[targetKey];
         const existing = stored
           ? stored
           : applyRecurringTemplatesToMonth(
-              createEmptyMonthData(currentMonth, currentYear, 0),
-              prev.recurringTemplates || []
+              createEmptyMonthData(targetMonth, targetYear, 0),
+              prev.recurringTemplates || [],
+              prev.creditCards || []
             ).monthData;
         const updated = updater(existing);
         return {
           ...prev,
           months: {
             ...prev.months,
-            [currentKey]: {
+            [targetKey]: {
               ...updated,
               updatedAt: new Date().toISOString(),
             },
@@ -619,7 +700,14 @@ export default function App() {
         };
       });
     },
-    [currentKey, currentMonth, currentYear]
+    []
+  );
+
+  const updateCurrentMonthData = useCallback(
+    (updater: (prev: MonthData) => MonthData) => {
+      updateMonthDataByKey(currentMonth, currentYear, updater);
+    },
+    [updateMonthDataByKey, currentMonth, currentYear]
   );
 
   const handleUndoDelete = useCallback(() => {
@@ -655,8 +743,15 @@ export default function App() {
   }, [currentMonth, currentYear]);
 
   // Handlers para Renda e Entradas de Dinheiro
-  const handleAddIncomeEntry = (name: string, amount: number, date?: string) => {
-    const fallbackDate = getSmartDefaultDateForMonth(currentMonth, currentYear);
+  const handleAddIncomeEntry = (
+    name: string,
+    amount: number,
+    date?: string,
+    targetMonthOverride?: { month: number; year: number }
+  ) => {
+    const targetM = targetMonthOverride?.month ?? currentMonth;
+    const targetY = targetMonthOverride?.year ?? currentYear;
+    const fallbackDate = getSmartDefaultDateForMonth(targetM, targetY);
     const newEntry: IncomeEntry = {
       id: `inc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       name,
@@ -665,7 +760,7 @@ export default function App() {
       createdAt: Date.now(),
     };
 
-    updateCurrentMonthData((prev) => {
+    updateMonthDataByKey(targetM, targetY, (prev) => {
       const existingIncomes = prev.incomes || [];
       // Se antes o usuário tinha apenas uma renda direta (sem entradas cadastradas) e agora está cadastrando entradas,
       // preservamos o valor anterior como uma entrada de "Renda anterior"
@@ -704,7 +799,8 @@ export default function App() {
         ? prev.months[currentKey]
         : applyRecurringTemplatesToMonth(
             createEmptyMonthData(currentMonth, currentYear, 0),
-            prev.recurringTemplates || []
+            prev.recurringTemplates || [],
+            prev.creditCards || []
           ).monthData;
       const existingEntry = (existingMonth.incomes || []).find((i) => i.id === incomeId);
       if (!existingEntry) return prev;
@@ -804,7 +900,8 @@ export default function App() {
           nextMonths,
           updatedTplToSync,
           currentMonth,
-          currentYear
+          currentYear,
+          prev.creditCards || []
         );
       }
 
@@ -921,48 +1018,54 @@ export default function App() {
       categories: prev.categories.filter((c) => c.id !== categoryId),
     }));
 
-    triggerUndo(`Categoria "${targetCat.name}" excluída`, prevSnapshot);
+    triggerUndo(
+      targetCat.kind === 'goal'
+        ? `Cofrinho "${targetCat.name}" excluído`
+        : `Categoria "${targetCat.name}" excluída`,
+      prevSnapshot
+    );
   };
 
   const currentMonthDataRef = useRef(currentMonthData);
   currentMonthDataRef.current = currentMonthData;
 
-  const handleCoverWithFreeMoney = useCallback(
-    (category: Category, delta: number) => {
-      if (delta <= 0) return;
-      const prevSnapshot = appDataRef.current;
-
-      updateCurrentMonthData((prev) => ({
-        ...prev,
-        categories: prev.categories.map((c) =>
-          c.id === category.id
-            ? { ...c, budgeted: Math.round((c.budgeted + delta) * 100) / 100 }
-            : c
-        ),
-      }));
-
-      triggerUndo(`Orçamento de ${category.name} ajustado`, prevSnapshot);
-    },
-    [updateCurrentMonthData, triggerUndo]
-  );
-
   const handleAddExpense = (
-    categoryId: string,
+    categoryId: string | null,
     amount: number,
     description?: string,
     date?: string,
-    kind: ExpenseKind = 'expense'
+    kind: ExpenseKind = 'expense',
+    cardId?: string,
+    targetMonthOverride?: { month: number; year: number }
   ) => {
+    const targetM = targetMonthOverride?.month ?? currentMonth;
+    const targetY = targetMonthOverride?.year ?? currentYear;
+    const finalDate = date || getSmartDefaultDateForMonth(targetM, targetY);
+    const selectedCard = cardId
+      ? (appDataRef.current.creditCards || []).find((c) => c.id === cardId)
+      : undefined;
+    const invoiceMonthKey = selectedCard
+      ? computeInvoiceMonthKey(finalDate, selectedCard.closingDay)
+      : undefined;
+
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       amount,
       description,
-      date: date || getSmartDefaultDateForMonth(currentMonth, currentYear),
+      date: finalDate,
       createdAt: Date.now(),
       ...(kind === 'refund' ? { kind: 'refund' as const } : {}),
+      ...(selectedCard ? { cardId: selectedCard.id } : {}),
+      ...(invoiceMonthKey ? { invoiceMonthKey } : {}),
     };
 
-    updateCurrentMonthData((prev) => {
+    updateMonthDataByKey(targetM, targetY, (prev) => {
+      if (!categoryId) {
+        return {
+          ...prev,
+          directExpenses: [newExpense, ...(prev.directExpenses || [])],
+        };
+      }
       const updatedCats = prev.categories.map((c) => {
         if (c.id === categoryId) {
           return {
@@ -975,75 +1078,80 @@ export default function App() {
       return { ...prev, categories: updatedCats };
     });
 
-    // Also update expense modal category pointer if open
-    setExpenseModalState((prev) => {
-      if (!prev.category || prev.category.id !== categoryId) return prev;
-      return {
-        ...prev,
-        category: {
-          ...prev.category,
-          expenses: [newExpense, ...(prev.category.expenses || [])],
-        },
-      };
-    });
+    if (categoryId && targetM === currentMonth && targetY === currentYear) {
+      setExpenseModalState((prev) => {
+        if (!prev.category || prev.category.id !== categoryId) return prev;
+        return {
+          ...prev,
+          category: {
+            ...prev.category,
+            expenses: [newExpense, ...(prev.category.expenses || [])],
+          },
+        };
+      });
+    }
     triggerPilaCelebrate();
   };
 
-  const handleConfirmPilaChatActions = useCallback(
-    (actions: PilaProposedAction[]): ApplyPilaActionsResult => {
-      const previewResult = applyPilaProposedActionsToMonth(currentMonthData, actions);
-      updateCurrentMonthData((prev) => applyPilaProposedActionsToMonth(prev, actions).nextMonthData);
-      if (
-        previewResult.createdCategoriesCount > 0 ||
-        previewResult.addedExpensesCount > 0 ||
-        previewResult.addedIncomesCount > 0
-      ) {
-        triggerPilaCelebrate();
-      }
-      return previewResult;
-    },
-    [currentMonthData, updateCurrentMonthData, triggerPilaCelebrate]
-  );
-
   const handleUpdateExpense = (
-    originalCategoryId: string,
+    originalCategoryId: string | null,
     expenseId: string,
     updates: {
-      categoryId: string;
+      categoryId: string | null;
       amount: number;
       description?: string;
       date: string;
       kind: ExpenseKind;
       isRecurring?: boolean;
+      cardId?: string | null;
     }
   ) => {
+    const targetKey = expenseModalState.sourceMonthKey || currentKey;
+    const [yrStr, moStr] = targetKey.split('-');
+    const targetMonth = parseInt(moStr || '', 10) || currentMonth;
+    const targetYear = parseInt(yrStr || '', 10) || currentYear;
     let resolvedModalCategory: Category | null | undefined;
 
     setAppData((prev) => {
-      const existingMonth = prev.months[currentKey]
-        ? prev.months[currentKey]
+      const cards = prev.creditCards || [];
+      const existingMonth = prev.months[targetKey]
+        ? prev.months[targetKey]
         : applyRecurringTemplatesToMonth(
-            createEmptyMonthData(currentMonth, currentYear, 0),
-            prev.recurringTemplates || []
+            createEmptyMonthData(targetMonth, targetYear, 0),
+            prev.recurringTemplates || [],
+            cards
           ).monthData;
 
       let existingExpense: Expense | undefined;
-      for (const c of existingMonth.categories) {
-        if (c.id === originalCategoryId) {
-          existingExpense = (c.expenses || []).find((e) => e.id === expenseId);
-          break;
+      if (!originalCategoryId) {
+        existingExpense = (existingMonth.directExpenses || []).find((e) => e.id === expenseId);
+      } else {
+        for (const c of existingMonth.categories) {
+          if (c.id === originalCategoryId) {
+            existingExpense = (c.expenses || []).find((e) => e.id === expenseId);
+            break;
+          }
         }
       }
       if (!existingExpense) return prev;
 
-      const targetCategoryObj =
-        existingMonth.categories.find((c) => c.id === updates.categoryId) ||
-        existingMonth.categories.find((c) => c.id === originalCategoryId);
+      const targetCategoryObj = updates.categoryId
+        ? existingMonth.categories.find((c) => c.id === updates.categoryId) || null
+        : null;
       const parsedDay = Math.max(
         1,
         Math.min(31, parseInt(updates.date.split('-')[2], 10) || 1)
       );
       const nowIso = new Date().toISOString();
+
+      const nextCardId =
+        updates.cardId === undefined
+          ? existingExpense.cardId
+          : updates.cardId || undefined;
+      const nextCard = nextCardId ? cards.find((c) => c.id === nextCardId) : undefined;
+      const nextInvoiceMonthKey = nextCard
+        ? computeInvoiceMonthKey(updates.date, nextCard.closingDay)
+        : undefined;
 
       let nextTemplates = [...(prev.recurringTemplates || [])];
       let nextApplied = [...(existingMonth.appliedRecurringIds || [])];
@@ -1051,8 +1159,9 @@ export default function App() {
       let shouldDetachTplId: string | null = null;
       let updatedTplToSync: RecurringTemplate | null = null;
 
-      if (updates.isRecurring === true && targetCategoryObj) {
-        const cleanDesc = updates.description?.trim() || targetCategoryObj.name;
+      if (updates.isRecurring === true) {
+        const cleanDesc =
+          updates.description?.trim() || targetCategoryObj?.name || 'Despesa recorrente';
         if (existingExpense.recurringTemplateId) {
           const existingTpl = nextTemplates.find(
             (t) => t.id === existingExpense!.recurringTemplateId
@@ -1062,15 +1171,17 @@ export default function App() {
               ...existingTpl,
               name: cleanDesc,
               amount: updates.amount,
-              categoryName: targetCategoryObj.name,
-              categoryIcon: targetCategoryObj.icon,
-              ...(targetCategoryObj.kind ? { categoryKind: targetCategoryObj.kind } : {}),
-              ...(targetCategoryObj.goalTarget !== undefined
+              categoryName: targetCategoryObj?.name || 'Sem categoria',
+              categoryIcon: targetCategoryObj?.icon || 'repeat',
+              ...(targetCategoryObj?.kind ? { categoryKind: targetCategoryObj.kind } : {}),
+              ...(targetCategoryObj?.goalTarget !== undefined
                 ? { goalTarget: targetCategoryObj.goalTarget }
                 : {}),
+              ...(nextCardId ? { cardId: nextCardId } : {}),
               dayOfMonth: parsedDay,
               active: true,
             };
+            if (!nextCardId) delete updatedTplToSync.cardId;
             nextTemplates = nextTemplates.map((t) =>
               t.id === existingTpl.id ? updatedTplToSync! : t
             );
@@ -1081,15 +1192,15 @@ export default function App() {
             type: 'expense',
             name: cleanDesc,
             amount: updates.amount,
-            categoryName: targetCategoryObj.name,
-            categoryIcon: targetCategoryObj.icon,
-            ...(targetCategoryObj.kind ? { categoryKind: targetCategoryObj.kind } : {}),
-            ...(targetCategoryObj.goalTarget !== undefined
+            ...(targetCategoryObj ? { categoryName: targetCategoryObj.name, categoryIcon: targetCategoryObj.icon } : { isSubscription: true }),
+            ...(targetCategoryObj?.kind ? { categoryKind: targetCategoryObj.kind } : {}),
+            ...(targetCategoryObj?.goalTarget !== undefined
               ? { goalTarget: targetCategoryObj.goalTarget }
               : {}),
+            ...(nextCardId ? { cardId: nextCardId } : {}),
             dayOfMonth: parsedDay,
-            startMonth: currentMonth,
-            startYear: currentYear,
+            startMonth: targetMonth,
+            startYear: targetYear,
             active: true,
           };
           nextTemplates = [...nextTemplates, newTemplate];
@@ -1115,15 +1226,33 @@ export default function App() {
       } else {
         delete updatedExpense.kind;
       }
+      if (nextCardId) {
+        updatedExpense.cardId = nextCardId;
+        if (nextInvoiceMonthKey) updatedExpense.invoiceMonthKey = nextInvoiceMonthKey;
+      } else {
+        delete updatedExpense.cardId;
+        delete updatedExpense.invoiceMonthKey;
+      }
       if (nextRecurringId) {
         updatedExpense.recurringTemplateId = nextRecurringId;
       } else {
         delete updatedExpense.recurringTemplateId;
       }
 
-      const isMovingCategory = updates.categoryId !== originalCategoryId;
+      const nextTargetCategoryId = targetCategoryObj?.id || null;
+      const isMovingBucket = nextTargetCategoryId !== (originalCategoryId || null);
+
+      let updatedDirect = [...(existingMonth.directExpenses || [])];
+      if (!originalCategoryId && !isMovingBucket) {
+        updatedDirect = updatedDirect.map((e) => (e.id === expenseId ? updatedExpense : e));
+      } else if (!originalCategoryId && isMovingBucket) {
+        updatedDirect = updatedDirect.filter((e) => e.id !== expenseId);
+      } else if (originalCategoryId && !nextTargetCategoryId) {
+        updatedDirect = [updatedExpense, ...updatedDirect];
+      }
+
       const updatedCats = existingMonth.categories.map((c) => {
-        if (!isMovingCategory && c.id === originalCategoryId) {
+        if (!isMovingBucket && c.id === originalCategoryId) {
           return {
             ...c,
             expenses: (c.expenses || []).map((e) =>
@@ -1131,13 +1260,13 @@ export default function App() {
             ),
           };
         }
-        if (isMovingCategory && c.id === originalCategoryId) {
+        if (isMovingBucket && c.id === originalCategoryId) {
           return {
             ...c,
             expenses: (c.expenses || []).filter((e) => e.id !== expenseId),
           };
         }
-        if (isMovingCategory && c.id === updates.categoryId) {
+        if (isMovingBucket && nextTargetCategoryId && c.id === nextTargetCategoryId) {
           return {
             ...c,
             expenses: [updatedExpense, ...(c.expenses || [])],
@@ -1148,9 +1277,10 @@ export default function App() {
 
       let nextMonths: Record<string, MonthData> = {
         ...prev.months,
-        [currentKey]: {
+        [targetKey]: {
           ...existingMonth,
           categories: updatedCats,
+          directExpenses: updatedDirect,
           appliedRecurringIds: nextApplied,
           updatedAt: nowIso,
         },
@@ -1160,20 +1290,22 @@ export default function App() {
         nextMonths = detachRecurringTemplateFromMonths(
           nextMonths,
           shouldDetachTplId,
-          currentMonth,
-          currentYear
+          targetMonth,
+          targetYear
         );
       } else if (updatedTplToSync) {
         nextMonths = syncRecurringTemplateInMonths(
           nextMonths,
           updatedTplToSync,
-          currentMonth,
-          currentYear
+          targetMonth,
+          targetYear,
+          cards
         );
       }
 
-      resolvedModalCategory =
-        nextMonths[currentKey]?.categories.find((c) => c.id === updates.categoryId) || null;
+      resolvedModalCategory = nextTargetCategoryId
+        ? nextMonths[targetKey]?.categories.find((c) => c.id === nextTargetCategoryId) || null
+        : null;
 
       return {
         ...prev,
@@ -1183,7 +1315,7 @@ export default function App() {
     });
 
     setExpenseModalState((prev) => {
-      if (!prev.isOpen || !prev.category) return prev;
+      if (!prev.isOpen) return prev;
       if (resolvedModalCategory !== undefined) {
         return {
           ...prev,
@@ -1195,24 +1327,28 @@ export default function App() {
   };
 
   const handleAddInstallments = (options: {
-    baseCategory: Category;
+    baseCategory: Category | null;
     enteredAmount: number;
     isTotalAmount: boolean;
     installmentsCount: number;
     startDateStr: string;
     description?: string;
     kind: ExpenseKind;
+    cardId?: string;
+    closingDay?: number;
   }) => {
     setAppData((prev) => {
       const nextMonths = applyInstallmentsAcrossMonths(prev.months, options);
-      const updatedCurrentCat =
-        nextMonths[currentKey]?.categories.find((c) => c.id === options.baseCategory.id) || null;
-      if (updatedCurrentCat) {
-        setExpenseModalState((modalPrev) =>
-          modalPrev.isOpen && modalPrev.category?.id === options.baseCategory.id
-            ? { ...modalPrev, category: updatedCurrentCat }
-            : modalPrev
-        );
+      if (options.baseCategory) {
+        const updatedCurrentCat =
+          nextMonths[currentKey]?.categories.find((c) => c.id === options.baseCategory!.id) || null;
+        if (updatedCurrentCat) {
+          setExpenseModalState((modalPrev) =>
+            modalPrev.isOpen && modalPrev.category?.id === options.baseCategory!.id
+              ? { ...modalPrev, category: updatedCurrentCat }
+              : modalPrev
+          );
+        }
       }
       return {
         ...prev,
@@ -1225,10 +1361,12 @@ export default function App() {
   const handleAddRecurringExpense = (tpl: {
     name: string;
     amount: number;
-    categoryName: string;
-    categoryIcon: string;
+    categoryName?: string;
+    categoryIcon?: string;
     categoryKind?: CategoryKind;
     goalTarget?: number;
+    cardId?: string;
+    isSubscription?: boolean;
     dayOfMonth: number;
     startMonth: number;
     startYear: number;
@@ -1238,10 +1376,12 @@ export default function App() {
       type: 'expense',
       name: tpl.name,
       amount: tpl.amount,
-      categoryName: tpl.categoryName,
-      categoryIcon: tpl.categoryIcon,
+      ...(tpl.categoryName ? { categoryName: tpl.categoryName } : {}),
+      ...(tpl.categoryIcon ? { categoryIcon: tpl.categoryIcon } : {}),
       ...(tpl.categoryKind ? { categoryKind: tpl.categoryKind } : {}),
       ...(tpl.goalTarget !== undefined ? { goalTarget: tpl.goalTarget } : {}),
+      ...(tpl.cardId ? { cardId: tpl.cardId } : {}),
+      ...(tpl.isSubscription ? { isSubscription: tpl.isSubscription } : {}),
       dayOfMonth: tpl.dayOfMonth,
       startMonth: tpl.startMonth,
       startYear: tpl.startYear,
@@ -1249,6 +1389,7 @@ export default function App() {
     };
 
     setAppData((prev) => {
+      const cards = prev.creditCards || [];
       const nextTemplates = [...(prev.recurringTemplates || []), newTemplate];
       const nextMonths = { ...prev.months };
 
@@ -1267,7 +1408,7 @@ export default function App() {
           continue;
         }
         const baseMonth = nextMonths[k] || createEmptyMonthData(mNum, yNum, 0);
-        const applied = applyRecurringTemplatesToMonth(baseMonth, nextTemplates);
+        const applied = applyRecurringTemplatesToMonth(baseMonth, nextTemplates, cards);
         if (applied.changed) {
           nextMonths[k] = applied.monthData;
         }
@@ -1277,15 +1418,18 @@ export default function App() {
         nextMonths[currentKey] ||
         applyRecurringTemplatesToMonth(
           createEmptyMonthData(currentMonth, currentYear, 0),
-          nextTemplates
+          nextTemplates,
+          cards
         ).monthData;
-      const updatedModalCat = viewedMonthForModal.categories.find(
-        (c) => c.name.trim().toLowerCase() === tpl.categoryName.trim().toLowerCase()
-      );
-      if (updatedModalCat) {
-        setExpenseModalState((modalPrev) =>
-          modalPrev.isOpen ? { ...modalPrev, category: updatedModalCat } : modalPrev
+      if (tpl.categoryName) {
+        const updatedModalCat = viewedMonthForModal.categories.find(
+          (c) => c.name.trim().toLowerCase() === tpl.categoryName!.trim().toLowerCase()
         );
+        if (updatedModalCat) {
+          setExpenseModalState((modalPrev) =>
+            modalPrev.isOpen ? { ...modalPrev, category: updatedModalCat } : modalPrev
+          );
+        }
       }
 
       return {
@@ -1296,6 +1440,69 @@ export default function App() {
     });
     triggerPilaCelebrate();
   };
+
+  const handleAddSubscriptionTemplate = useCallback(
+    (tpl: Omit<RecurringTemplate, 'id'>) => {
+      const newTemplate: RecurringTemplate = {
+        ...tpl,
+        id: `rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      };
+      setAppData((prev) => {
+        const cards = prev.creditCards || [];
+        const nextTemplates = [...(prev.recurringTemplates || []), newTemplate];
+        const nextMonths = { ...prev.months };
+
+        const realSerial = now.getFullYear() * 12 + (now.getMonth() + 1);
+        const currentSerial = currentYear * 12 + currentMonth;
+        if (currentSerial <= realSerial) {
+          const baseMonth = nextMonths[currentKey] || createEmptyMonthData(currentMonth, currentYear, 0);
+          const applied = applyRecurringTemplatesToMonth(baseMonth, nextTemplates, cards);
+          if (applied.changed) {
+            nextMonths[currentKey] = applied.monthData;
+          }
+        }
+
+        return {
+          ...prev,
+          recurringTemplates: nextTemplates,
+          months: nextMonths,
+        };
+      });
+      triggerPilaCelebrate();
+    },
+    [currentKey, currentMonth, currentYear, now, triggerPilaCelebrate]
+  );
+
+  const existingSubscriptionNames = useMemo(
+    () =>
+      (appData.recurringTemplates || [])
+        .filter((t) => t.type === 'expense')
+        .map((t) => t.name),
+    [appData.recurringTemplates]
+  );
+
+  const handleCreateSubscriptionFromRaiox = useCallback(
+    (sub: { name: string; amount: number; date: string; icon: string }) => {
+      const parsedDate = resolveMonthPartsFromIsoDate(sub.date, currentMonth, currentYear);
+      const dayOfMonth = Math.max(
+        1,
+        Math.min(31, parseInt((sub.date || '').split('-')[2] || '', 10) || 1)
+      );
+      handleAddSubscriptionTemplate({
+        type: 'expense',
+        name: sub.name,
+        amount: sub.amount,
+        categoryName: 'Assinaturas',
+        categoryIcon: sub.icon || 'repeat',
+        isSubscription: true,
+        dayOfMonth,
+        startMonth: parsedDate.month,
+        startYear: parsedDate.year,
+        active: true,
+      });
+    },
+    [currentMonth, currentYear, handleAddSubscriptionTemplate]
+  );
 
   const handleAddRecurringIncome = (tpl: {
     name: string;
@@ -1316,6 +1523,7 @@ export default function App() {
     };
 
     setAppData((prev) => {
+      const cards = prev.creditCards || [];
       const nextTemplates = [...(prev.recurringTemplates || []), newTemplate];
       const nextMonths = { ...prev.months };
 
@@ -1333,7 +1541,7 @@ export default function App() {
           continue;
         }
         const baseMonth = nextMonths[k] || createEmptyMonthData(mNum, yNum, 0);
-        const applied = applyRecurringTemplatesToMonth(baseMonth, nextTemplates);
+        const applied = applyRecurringTemplatesToMonth(baseMonth, nextTemplates, cards);
         if (applied.changed) {
           nextMonths[k] = applied.monthData;
         }
@@ -1370,7 +1578,11 @@ export default function App() {
       } else {
         const baseMonth =
           nextMonths[currentKey] || createEmptyMonthData(currentMonth, currentYear, 0);
-        const applied = applyRecurringTemplatesToMonth(baseMonth, nextTemplates);
+        const applied = applyRecurringTemplatesToMonth(
+          baseMonth,
+          nextTemplates,
+          prev.creditCards || []
+        );
         if (applied.changed) {
           nextMonths[currentKey] = applied.monthData;
         }
@@ -1386,7 +1598,14 @@ export default function App() {
 
   const handleUpdateRecurringTemplate = (
     id: string,
-    updates: { name: string; amount: number; dayOfMonth: number; categoryName?: string }
+    updates: {
+      name: string;
+      amount: number;
+      dayOfMonth: number;
+      categoryName?: string;
+      cardId?: string | null;
+      isSubscription?: boolean;
+    }
   ) => {
     setAppData((prev) => {
       const templates = prev.recurringTemplates || [];
@@ -1410,6 +1629,11 @@ export default function App() {
         }
       }
 
+      const resolvedCardId =
+        updates.cardId === undefined ? target.cardId : updates.cardId || undefined;
+      const resolvedIsSubscription =
+        updates.isSubscription !== undefined ? updates.isSubscription : target.isSubscription;
+
       const updatedTemplate: RecurringTemplate = {
         ...target,
         name: updates.name,
@@ -1419,14 +1643,21 @@ export default function App() {
         ...(nextCatIcon !== undefined ? { categoryIcon: nextCatIcon } : {}),
         ...(nextCatKind !== undefined ? { categoryKind: nextCatKind } : {}),
         ...(nextGoalTarget !== undefined ? { goalTarget: nextGoalTarget } : {}),
+        ...(resolvedIsSubscription !== undefined ? { isSubscription: resolvedIsSubscription } : {}),
       };
+      if (resolvedCardId) {
+        updatedTemplate.cardId = resolvedCardId;
+      } else {
+        delete updatedTemplate.cardId;
+      }
 
       const nextTemplates = templates.map((t) => (t.id === id ? updatedTemplate : t));
       const nextMonths = syncRecurringTemplateInMonths(
         prev.months,
         updatedTemplate,
         currentMonth,
-        currentYear
+        currentYear,
+        prev.creditCards || []
       );
 
       return {
@@ -1451,42 +1682,80 @@ export default function App() {
   };
 
   const handleDeleteExpense = useCallback(
-    (categoryId: string, expenseId: string) => {
-      const targetCat = currentMonthDataRef.current.categories.find((c) => c.id === categoryId);
-      const targetExp = targetCat?.expenses?.find((e) => e.id === expenseId);
+    (categoryId: string | null, expenseId: string, sourceMonthKey?: string) => {
+      const targetKey = sourceMonthKey || currentKey;
+      const targetMonth =
+        targetKey === currentKey
+          ? currentMonthDataRef.current
+          : appDataRef.current.months[targetKey];
+      if (!targetMonth) return;
+
+      const targetExp = categoryId
+        ? targetMonth.categories
+            .find((c) => c.id === categoryId)
+            ?.expenses?.find((e) => e.id === expenseId)
+        : (targetMonth.directExpenses || []).find((e) => e.id === expenseId);
+
       if (!targetExp) return;
       const prevSnapshot = appDataRef.current;
 
-      updateCurrentMonthData((prev) => {
-        const updatedCats = prev.categories.map((c) => {
-          if (c.id === categoryId) {
-            return {
-              ...c,
-              expenses: (c.expenses || []).filter((e) => e.id !== expenseId),
-            };
-          }
-          return c;
-        });
-        return { ...prev, categories: updatedCats };
-      });
+      setAppData((prev) => {
+        const existingMonth =
+          prev.months[targetKey] ||
+          (targetKey === currentKey
+            ? applyRecurringTemplatesToMonth(
+                createEmptyMonthData(currentMonth, currentYear, 0),
+                prev.recurringTemplates || [],
+                prev.creditCards || []
+              ).monthData
+            : undefined);
+        if (!existingMonth) return prev;
 
-      setExpenseModalState((prev) => {
-        if (!prev.category || prev.category.id !== categoryId) return prev;
+        const nextDirect = categoryId
+          ? existingMonth.directExpenses
+          : (existingMonth.directExpenses || []).filter((e) => e.id !== expenseId);
+
+        const nextCats = categoryId
+          ? existingMonth.categories.map((c) =>
+              c.id === categoryId
+                ? { ...c, expenses: (c.expenses || []).filter((e) => e.id !== expenseId) }
+                : c
+            )
+          : existingMonth.categories;
+
         return {
           ...prev,
-          category: {
-            ...prev.category,
-            expenses: (prev.category.expenses || []).filter((e) => e.id !== expenseId),
+          months: {
+            ...prev.months,
+            [targetKey]: {
+              ...existingMonth,
+              categories: nextCats,
+              ...(nextDirect !== undefined ? { directExpenses: nextDirect } : {}),
+              updatedAt: new Date().toISOString(),
+            },
           },
         };
       });
+
+      if (targetKey === currentKey && categoryId) {
+        setExpenseModalState((prev) => {
+          if (!prev.category || prev.category.id !== categoryId) return prev;
+          return {
+            ...prev,
+            category: {
+              ...prev.category,
+              expenses: (prev.category.expenses || []).filter((e) => e.id !== expenseId),
+            },
+          };
+        });
+      }
 
       triggerUndo(
         targetExp.kind === 'refund' ? 'Reembolso excluído' : 'Lançamento excluído',
         prevSnapshot
       );
     },
-    [updateCurrentMonthData, triggerUndo]
+    [currentKey, currentMonth, currentYear, triggerUndo]
   );
 
   const handleOpenAddExpenseForCategory = useCallback((cat: Category) => {
@@ -1494,23 +1763,411 @@ export default function App() {
       isOpen: true,
       category: cat,
       allowCategorySelection: false,
+      defaultKind: 'expense',
+      defaultCardId: '',
+      editingExpense: null,
+    });
+  }, []);
+
+  const handleOpenCofrinhoWithdraw = useCallback((cat: Category) => {
+    setExpenseModalState({
+      isOpen: true,
+      category: cat,
+      allowCategorySelection: false,
+      defaultKind: 'refund',
+      defaultCardId: '',
       editingExpense: null,
     });
   }, []);
 
   const handleOpenEditCategory = useCallback((cat: Category) => {
-    setCategoryModalState({ isOpen: true, category: cat });
-  }, []);
-
-  const handleOpenEditExpense = useCallback((cat: Category, exp: Expense) => {
-    setExpenseModalState({
+    setCategoryModalState({
       isOpen: true,
       category: cat,
-      allowCategorySelection: true,
-      editingExpense: exp,
-      defaultKind: exp.kind === 'refund' ? 'refund' : 'expense',
+      lockedKind: cat.kind === 'goal' ? 'goal' : 'budget',
     });
   }, []);
+
+  const handleOpenEditExpense = useCallback(
+    (cat: Category | null, exp: Expense, sourceMonthKey?: string) => {
+      setExpenseModalState({
+        isOpen: true,
+        category: cat,
+        allowCategorySelection: true,
+        editingExpense: exp,
+        sourceMonthKey,
+        defaultKind: exp.kind === 'refund' ? 'refund' : 'expense',
+        defaultCardId: exp.cardId || '',
+      });
+    },
+    []
+  );
+
+  const handleOpenEditCardExpense = useCallback(
+    (categoryId: string | null, exp: Expense, sourceMonthKey?: string) => {
+      const targetKey = sourceMonthKey || currentKey;
+      const monthObj = appDataRef.current.months[targetKey];
+      const resolvedCat = categoryId
+        ? monthObj?.categories.find((c) => c.id === categoryId) || null
+        : null;
+      handleOpenEditExpense(resolvedCat, exp, targetKey);
+    },
+    [currentKey, handleOpenEditExpense]
+  );
+
+  const handleLaunchAppointmentExpense = useCallback(
+    (apt: AppointmentItem) => {
+      setExpenseModalState({
+        isOpen: true,
+        category: null,
+        allowCategorySelection: true,
+        defaultDate: apt.date || getSmartDefaultDateForMonth(currentMonth, currentYear),
+        defaultKind: 'expense',
+        defaultCardId: '',
+        defaultAmount:
+          apt.estimatedAmount && apt.estimatedAmount > 0 ? apt.estimatedAmount : undefined,
+        defaultDescription: apt.title,
+        editingExpense: null,
+      });
+    },
+    [currentMonth, currentYear]
+  );
+
+  const handleAddHabit = useCallback(
+    (habitInput: Omit<HabitItem, 'id' | 'createdAt' | 'completedDates'>) => {
+      const nextHabit: HabitItem = {
+        ...habitInput,
+        id: `hab-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        completedDates: [],
+        createdAt: Date.now(),
+      };
+      setAppData((prev) => ({
+        ...prev,
+        habits: [...(prev.habits || []), nextHabit],
+      }));
+      triggerPilaCelebrate();
+    },
+    [triggerPilaCelebrate]
+  );
+
+  const handleToggleHabitDate = useCallback(
+    (habitId: string, dateIso: string) => {
+      setAppData((prev) => {
+        const habits = prev.habits || [];
+        let markedDone = false;
+        const nextHabits = habits.map((h) => {
+          if (h.id !== habitId) return h;
+          const exists = h.completedDates.includes(dateIso);
+          if (!exists) markedDone = true;
+          return {
+            ...h,
+            completedDates: exists
+              ? h.completedDates.filter((d) => d !== dateIso)
+              : [...h.completedDates, dateIso],
+          };
+        });
+        if (markedDone) {
+          triggerPilaCelebrate();
+        }
+        return {
+          ...prev,
+          habits: nextHabits,
+        };
+      });
+    },
+    [triggerPilaCelebrate]
+  );
+
+  const handleUpdateHabit = useCallback(
+    (
+      habitId: string,
+      updates: { name: string; frequencyDays: number[]; targetStreak?: number }
+    ) => {
+      setAppData((prev) => ({
+        ...prev,
+        habits: (prev.habits || []).map((h) => {
+          if (h.id !== habitId) return h;
+          const next: HabitItem = {
+            ...h,
+            name: updates.name,
+            frequencyDays: updates.frequencyDays,
+          };
+          if (updates.targetStreak && updates.targetStreak > 0) {
+            next.targetStreak = updates.targetStreak;
+          } else {
+            delete next.targetStreak;
+          }
+          return next;
+        }),
+      }));
+    },
+    []
+  );
+
+  const handleDeleteHabit = useCallback(
+    (habitId: string) => {
+      const prevSnapshot = appDataRef.current;
+      const target = (prevSnapshot.habits || []).find((h) => h.id === habitId);
+      if (!target) return;
+      setAppData((prev) => ({
+        ...prev,
+        habits: (prev.habits || []).filter((h) => h.id !== habitId),
+      }));
+      triggerUndo(`Hábito "${target.name}" removido`, prevSnapshot);
+    },
+    [triggerUndo]
+  );
+
+  const handleAddAppointment = useCallback(
+    (aptInput: Omit<AppointmentItem, 'id' | 'createdAt'>) => {
+      const nextApt: AppointmentItem = {
+        ...aptInput,
+        id: `apt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        createdAt: Date.now(),
+      };
+      setAppData((prev) => ({
+        ...prev,
+        appointments: [...(prev.appointments || []), nextApt],
+      }));
+      triggerPilaCelebrate();
+    },
+    [triggerPilaCelebrate]
+  );
+
+  const handleUpdateAppointment = useCallback(
+    (
+      aptId: string,
+      updates: { title: string; date: string; time?: string; estimatedAmount?: number; notes?: string }
+    ) => {
+      setAppData((prev) => ({
+        ...prev,
+        appointments: (prev.appointments || []).map((a) => {
+          if (a.id !== aptId) return a;
+          const next: AppointmentItem = {
+            ...a,
+            title: updates.title,
+            date: updates.date,
+          };
+          if (updates.time) next.time = updates.time;
+          else delete next.time;
+          if (updates.estimatedAmount && updates.estimatedAmount > 0) {
+            next.estimatedAmount = updates.estimatedAmount;
+          } else {
+            delete next.estimatedAmount;
+          }
+          if (updates.notes) next.notes = updates.notes;
+          else delete next.notes;
+          return next;
+        }),
+      }));
+    },
+    []
+  );
+
+  const handleToggleAppointment = useCallback((aptId: string) => {
+    setAppData((prev) => ({
+      ...prev,
+      appointments: (prev.appointments || []).map((a) =>
+        a.id === aptId ? { ...a, done: !a.done } : a
+      ),
+    }));
+  }, []);
+
+  const handleDeleteAppointment = useCallback(
+    (aptId: string) => {
+      const prevSnapshot = appDataRef.current;
+      const target = (prevSnapshot.appointments || []).find((a) => a.id === aptId);
+      if (!target) return;
+      setAppData((prev) => ({
+        ...prev,
+        appointments: (prev.appointments || []).filter((a) => a.id !== aptId),
+      }));
+      triggerUndo(`Compromisso "${target.title}" removido`, prevSnapshot);
+    },
+    [triggerUndo]
+  );
+
+  const handleSaveCreditCard = useCallback(
+    (cardData: Omit<CreditCard, 'id'>, existingId?: string) => {
+      setAppData((prev) => {
+        const cards = prev.creditCards || [];
+        if (existingId) {
+          return {
+            ...prev,
+            creditCards: cards.map((c) =>
+              c.id === existingId ? { ...c, ...cardData, id: existingId } : c
+            ),
+          };
+        }
+        const newCard: CreditCard = {
+          ...cardData,
+          id: `card-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        };
+        return {
+          ...prev,
+          creditCards: [...cards, newCard],
+        };
+      });
+      if (!existingId) {
+        triggerPilaCelebrate();
+      }
+    },
+    [triggerPilaCelebrate]
+  );
+
+  const handleDeleteCreditCard = useCallback(
+    (cardId: string) => {
+      const prevSnapshot = appDataRef.current;
+      const target = (prevSnapshot.creditCards || []).find((c) => c.id === cardId);
+      if (!target) return;
+
+      setAppData((prev) => ({
+        ...prev,
+        creditCards: (prev.creditCards || []).filter((c) => c.id !== cardId),
+      }));
+
+      triggerUndo(`Cartão "${target.name}" excluído`, prevSnapshot);
+    },
+    [triggerUndo]
+  );
+
+  const handleTogglePaidInvoice = useCallback(
+    (cardId: string, monthKey: string, total: number) => {
+      const paidKey = getCardInvoicePaidKey(cardId, monthKey);
+      setAppData((prev) => {
+        const paidInvoices = { ...(prev.paidInvoices || {}) };
+        if (paidInvoices[paidKey]) {
+          delete paidInvoices[paidKey];
+        } else {
+          paidInvoices[paidKey] = {
+            paidAt: new Date().toISOString(),
+            amount: total,
+          };
+          triggerPilaCelebrate();
+        }
+        return {
+          ...prev,
+          paidInvoices,
+        };
+      });
+    },
+    [triggerPilaCelebrate]
+  );
+
+  const handleQuickEntrySubmit = (draft: QuickEntryDraft) => {
+    const fallbackMonth = activeTab === 'home' ? realMonth : currentMonth;
+    const fallbackYear = activeTab === 'home' ? realYear : currentYear;
+    const targetMonthParts = resolveMonthPartsFromIsoDate(
+      draft.date,
+      fallbackMonth,
+      fallbackYear
+    );
+    const targetOverride = { month: targetMonthParts.month, year: targetMonthParts.year };
+
+    if (draft.kind === 'income') {
+      handleAddIncomeEntry(draft.description, draft.amount, draft.date, targetOverride);
+      return;
+    }
+
+    const targetCategories =
+      targetMonthParts.key === realKey
+        ? realMonthData.categories
+        : targetMonthParts.key === currentKey
+        ? currentMonthData.categories
+        : appData.months[targetMonthParts.key]?.categories || [];
+
+    const rawCat = draft.categoryId
+      ? targetCategories.find((c) => c.id === draft.categoryId) || null
+      : null;
+    // Block assigning regular expenses to a Cofrinho (goal category)
+    const matchedCat =
+      rawCat && draft.kind !== 'goal' && rawCat.kind === 'goal' ? null : rawCat;
+
+    const matchedCard =
+      draft.kind !== 'goal' && draft.cardId
+        ? activeCreditCards.find((c) => c.id === draft.cardId)
+        : undefined;
+    const resolvedKind: ExpenseKind = draft.kind === 'refund' ? 'refund' : 'expense';
+
+    if (draft.installments > 1 && draft.kind !== 'goal') {
+      handleAddInstallments({
+        baseCategory: matchedCat,
+        enteredAmount: draft.amount,
+        isTotalAmount: true,
+        installmentsCount: draft.installments,
+        startDateStr: draft.date,
+        description: draft.description,
+        kind: resolvedKind,
+        cardId: matchedCard?.id,
+        closingDay: matchedCard?.closingDay,
+      });
+      return;
+    }
+
+    if (draft.isRecurring) {
+      const parsedDay = Math.max(
+        1,
+        Math.min(31, parseInt(draft.date.split('-')[2], 10) || 1)
+      );
+      handleAddRecurringExpense({
+        name: draft.description,
+        amount: draft.amount,
+        categoryName: matchedCat?.name,
+        categoryIcon: matchedCat?.icon,
+        categoryKind: matchedCat?.kind,
+        goalTarget: matchedCat?.goalTarget,
+        cardId: matchedCard?.id,
+        isSubscription: true,
+        dayOfMonth: parsedDay,
+        startMonth: targetMonthParts.month,
+        startYear: targetMonthParts.year,
+      });
+      return;
+    }
+
+    handleAddExpense(
+      matchedCat ? matchedCat.id : null,
+      draft.amount,
+      draft.description,
+      draft.date,
+      resolvedKind,
+      matchedCard?.id,
+      targetOverride
+    );
+  };
+
+  const handleImportRaioxItems = useCallback(
+    (items: RaioxImportItem[], targetCardId?: string) => {
+      const selected = items.filter((item) => item.selected && item.amount > 0);
+      if (selected.length === 0) return;
+
+      const nowTs = Date.now();
+      const sourceCategories = currentMonthDataRef.current.categories;
+
+      setAppData((prev) => {
+        const cards = prev.creditCards || [];
+        const targetCard = targetCardId ? cards.find((c) => c.id === targetCardId) : undefined;
+        const result = applyRaioxItemsToMonths({
+          months: prev.months,
+          items: selected,
+          sourceCategories,
+          targetCard,
+          fallbackMonth: currentMonth,
+          fallbackYear: currentYear,
+          nowTs,
+        });
+
+        if (result.importedCount === 0) return prev;
+        return {
+          ...prev,
+          months: result.months,
+        };
+      });
+
+      triggerPilaCelebrate();
+    },
+    [currentMonth, currentYear, triggerPilaCelebrate]
+  );
 
   const handleCopyFromPrevious = () => {
     if (!prevMonthData) return;
@@ -1558,19 +2215,28 @@ export default function App() {
   };
 
   const handleResetData = () => {
-    const cleanMonth = createEmptyMonthData(currentMonth, currentYear, 0);
+    const cleanMonth: MonthData = {
+      ...createEmptyMonthData(currentMonth, currentYear, 0),
+      categories: createDefaultSpendingCategories(),
+    };
     const cleanProfile = getDefaultProfile();
     const resetData: AppData = {
       version: 2,
       months: {
         [currentKey]: cleanMonth,
       },
+      creditCards: [],
+      paidInvoices: {},
       recurringTemplates: [],
+      habits: [],
+      appointments: [],
+      goals: [],
       profile: cleanProfile,
     };
     persistSchedulerRef.current?.cancel();
     dismissUndoToast();
     setEditingIncomeEntry(null);
+    setFinanceSubTab('overview');
     setAppData(resetData);
     setProfile(cleanProfile);
     localStorage.removeItem(STORAGE_KEY);
@@ -1580,9 +2246,8 @@ export default function App() {
     localStorage.removeItem('sempila_last_seen_badges');
     localStorage.removeItem('sempila_last_seen_calendar_movements');
     localStorage.removeItem('sempila_onboarding_completed_v1');
+    localStorage.setItem(DEFAULT_CATEGORIES_SEEDED_KEY, 'true');
     void clearOverflowAppDataFromIDB();
-    setLastSeenBadgesCount(0);
-    setLastSeenCalendarMovements(0);
     saveAppData(resetData);
     saveUserProfile(cleanProfile);
   };
@@ -1590,6 +2255,7 @@ export default function App() {
   const isAnyModalOpen =
     isIncomeModalOpen ||
     categoryModalState.isOpen ||
+    cardModalState.isOpen ||
     expenseModalState.isOpen ||
     isOnboardingOpen;
 
@@ -1600,55 +2266,36 @@ export default function App() {
     }
   }, [isAnyModalOpen]);
 
-  const pilaContext = useMemo<PilaContextInput>(
-    () => ({
+  const pilaContext = useMemo<PilaContextInput>(() => {
+    const useRealMonth = activeTab === 'home';
+    const ctxSummary = useRealMonth ? realSummary : summary;
+    const ctxMonthData = useRealMonth ? realMonthData : currentMonthData;
+    return {
       activeTab,
-      income: summary.income,
-      totalSpent: summary.totalSpent,
-      totalRemaining: summary.totalRemaining,
-      totalSavedGoals: summary.totalSavedGoals,
-      freeMoney: summary.freeMoney,
-      categoriesCount: currentMonthData.categories.length,
+      income: ctxSummary.income,
+      totalSpent: ctxSummary.totalSpent,
+      totalRemaining: ctxSummary.totalRemaining,
+      totalSavedGoals: ctxSummary.totalSavedGoals,
+      freeMoney: ctxSummary.freeMoney,
+      categoriesCount: ctxMonthData.categories.length,
       hideValues,
       celebrateActive: false,
-    }),
-    [
-      activeTab,
-      summary.income,
-      summary.totalSpent,
-      summary.totalRemaining,
-      summary.totalSavedGoals,
-      summary.freeMoney,
-      currentMonthData.categories.length,
-      hideValues,
-    ]
-  );
+    };
+  }, [
+    activeTab,
+    realSummary,
+    realMonthData,
+    summary,
+    currentMonthData,
+    hideValues,
+  ]);
 
-  const switchToPage = useCallback((target: 'app' | 'chat') => {
-    if (target === 'chat') {
-      setHasOpenedChat(true);
-    }
-    setActivePage((prev) => {
-      if (prev === target) return prev;
-      if (target === 'chat') {
-        setChatVisitKey((k) => k + 1);
-      } else {
-        setAppVisitKey((k) => k + 1);
-      }
-      return target;
-    });
+  const handleGoHome = useCallback(() => {
+    handleChangeTab('home');
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, []);
-
-  const handleBackToApp = useCallback(() => {
-    switchToPage('app');
-  }, [switchToPage]);
-
-  const handleTogglePage = useCallback(() => {
-    switchToPage(activePage === 'app' ? 'chat' : 'app');
-  }, [activePage, switchToPage]);
+  }, [handleChangeTab]);
 
   const handleSelectMonth = useCallback(
     (m: number, y: number, dir?: 'left' | 'right') => {
@@ -1666,16 +2313,52 @@ export default function App() {
   }, []);
 
   const handleOpenNewCategoryModal = useCallback(() => {
-    setCategoryModalState({ isOpen: true, category: null });
+    setCategoryModalState({ isOpen: true, category: null, lockedKind: 'budget' });
   }, []);
 
-  const handleCalendarOpenExpense = useCallback((cat: Category, date?: string) => {
+  const handleAddPresetCategory = useCallback(
+    (preset: { name: string; icon: string; color: string }) => {
+      updateCurrentMonthData((prev) => {
+        const exists = (prev.categories || []).some(
+          (c) => c.kind !== 'goal' && c.name.trim().toLowerCase() === preset.name.trim().toLowerCase()
+        );
+        if (exists) return prev;
+        const newCat: Category = {
+          id: `cat-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          name: preset.name,
+          budgeted: 0,
+          icon: preset.icon,
+          color: preset.color,
+          kind: 'budget',
+          expenses: [],
+        };
+        return {
+          ...prev,
+          categories: [...(prev.categories || []), newCat],
+        };
+      });
+      triggerPilaCelebrate();
+    },
+    [updateCurrentMonthData, triggerPilaCelebrate]
+  );
+
+  const handleSeedDefaultCategories = useCallback(() => {
+    updateCurrentMonthData((prev) => ensureDefaultSpendingCategoriesInMonth(prev).monthData);
+    triggerPilaCelebrate();
+  }, [updateCurrentMonthData, triggerPilaCelebrate]);
+
+  const handleOpenNewCofrinhoModal = useCallback(() => {
+    setCategoryModalState({ isOpen: true, category: null, lockedKind: 'goal' });
+  }, []);
+
+  const handleCalendarOpenExpense = useCallback((cat: Category | null, date?: string) => {
     setExpenseModalState({
       isOpen: true,
       category: cat,
-      allowCategorySelection: false,
+      allowCategorySelection: cat === null,
       defaultDate: date,
       defaultKind: 'expense',
+      defaultCardId: '',
       editingExpense: null,
     });
   }, []);
@@ -1724,18 +2407,24 @@ export default function App() {
   const handleQuickAddExpenseNav = useCallback(() => {
     setExpenseModalState({
       isOpen: true,
-      category: currentMonthDataRef.current.categories[0] || null,
+      category: null,
       allowCategorySelection: true,
       defaultKind: 'expense',
+      defaultCardId: '',
       editingExpense: null,
     });
   }, []);
 
-  const handleJumpToTodayNav = useCallback(() => {
-    handleJumpToCurrentMonth();
-    setActiveTab('calendar');
-    setCalendarTodayToken((prev) => prev + 1);
-  }, [handleJumpToCurrentMonth]);
+  const handleOpenAddExpenseOnCard = useCallback((cardId: string) => {
+    setExpenseModalState({
+      isOpen: true,
+      category: null,
+      allowCategorySelection: true,
+      defaultKind: 'expense',
+      defaultCardId: cardId,
+      editingExpense: null,
+    });
+  }, []);
 
   const handleToggleThemeNav = useCallback(
     (origin?: ThemeTransitionOrigin) => {
@@ -1748,85 +2437,16 @@ export default function App() {
     setHideValues((prev) => !prev);
   }, []);
 
-  const cumulativeGoalsById = useMemo(() => {
-    const goalCats = currentMonthData.categories.filter((c) => c.kind === 'goal');
-    if (goalCats.length === 0) return {};
-    const monthsWithCurrent = appData.months[currentKey]
-      ? appData.months
-      : { ...appData.months, [currentKey]: currentMonthData };
-    const result: Record<string, number> = {};
-    for (const cat of goalCats) {
-      result[cat.id] = calculateCumulativeGoalSaved(
-        monthsWithCurrent,
-        cat.name,
-        currentMonth,
-        currentYear
-      );
-    }
-    return result;
-  }, [appData.months, currentKey, currentMonthData, currentMonth, currentYear]);
-
-  const effectiveAnimationsEnabled = animationsEnabled && activePage === 'app';
-  const pageResetKey = `${currentKey}-${appVisitKey}`;
+  const effectiveAnimationsEnabled = animationsEnabled;
+  const pageResetKey = currentKey;
 
   return (
-    <div className="min-h-screen min-h-[100dvh] bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans selection:bg-zinc-900/15 dark:selection:bg-white/20 selection:text-zinc-950 dark:selection:text-white transition-colors duration-200 overflow-x-clip">
+    <div className="min-h-screen min-h-[100dvh] bg-transparent text-zinc-900 dark:text-zinc-100 flex flex-col font-sans selection:bg-zinc-900/15 dark:selection:bg-white/20 selection:text-zinc-950 dark:selection:text-white transition-colors duration-200 overflow-x-clip">
       {/* Opening Splash Screen */}
       <SplashScreen />
 
-      {/* ChatGPT-style Pila IA Page (lazy-mounted on first open and suspended when hidden) */}
-      {hasOpenedChat && (
-        <motion.div
-          initial={false}
-          animate={
-            activePage === 'chat'
-              ? {
-                  display: 'flex',
-                  opacity: 1,
-                  y: 0,
-                  visibility: 'visible' as const,
-                  pointerEvents: 'auto' as const,
-                }
-              : {
-                  opacity: 0,
-                  y: 22,
-                  pointerEvents: 'none' as const,
-                  transitionEnd: {
-                    visibility: 'hidden' as const,
-                    display: 'none',
-                  },
-                }
-          }
-          transition={
-            animationsEnabled
-              ? {
-                  duration: activePage === 'chat' ? 0.24 : 0.18,
-                  ease: [0.22, 1, 0.36, 1],
-                }
-              : { duration: 0 }
-          }
-          aria-hidden={activePage !== 'chat'}
-          className="fixed inset-0 z-40 overflow-y-auto flex-col bg-[#fafafa] dark:bg-[#09090b]"
-        >
-          <PilaChatPage
-            monthData={currentMonthData}
-            freeMoney={summary.freeMoney}
-            pilaContext={pilaContext}
-            animationsEnabled={animationsEnabled}
-            isActive={activePage === 'chat'}
-            visitKey={chatVisitKey}
-            onBackToApp={handleBackToApp}
-            onConfirmActions={handleConfirmPilaChatActions}
-          />
-        </motion.div>
-      )}
-
-      {/* Main Budget App Shell (untransformed so fixed modals always anchor cleanly to viewport) */}
-      <div
-        aria-hidden={activePage !== 'app'}
-        className={`flex-1 flex flex-col ${activePage !== 'app' ? 'pointer-events-none select-none' : ''}`}
-      >
-      {/* Top Header with Centered Logo & Auto-Hide on Scroll Down */}
+      <div className="flex-1 min-w-0 flex flex-col">
+      {/* Top Header with Centered Pila & Profile/Settings Shortcuts */}
       <Header
         currentMonth={currentMonth}
         currentYear={currentYear}
@@ -1834,8 +2454,14 @@ export default function App() {
         pilaContext={pilaContext}
         animationsEnabled={animationsEnabled}
         pilaCelebrateSignal={pilaCelebrateSignal}
-        activePage={activePage}
-        onTogglePage={handleTogglePage}
+        profile={profile}
+        hideValues={hideValues}
+        onToggleHideValues={handleToggleHideValues}
+        theme={theme}
+        onToggleTheme={handleToggleThemeNav}
+        onOpenProfile={() => handleChangeTab('profile')}
+        onOpenSettings={() => handleChangeTab('settings')}
+        onGoHome={handleGoHome}
         onSelectMonth={handleSelectMonth}
       />
 
@@ -1875,7 +2501,7 @@ export default function App() {
             }
           }
         }}
-        className={`flex-1 w-full max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto px-4 pt-4 pb-28 ${
+        className={`flex-1 w-full max-w-lg md:max-w-3xl lg:max-w-4xl mx-auto px-4 pt-3.5 pb-28 ${
           slideDirection === 'right'
             ? 'animate-slide-from-right'
             : slideDirection === 'left'
@@ -1883,148 +2509,216 @@ export default function App() {
             : ''
         }`}
       >
-        <div
-          key={activeTab}
-          className={animationsEnabled ? 'animate-tab-enter' : undefined}
-        >
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            className="min-w-0 w-full"
+            initial={effectiveAnimationsEnabled ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={effectiveAnimationsEnabled ? { opacity: 0, y: -4 } : undefined}
+            transition={
+              effectiveAnimationsEnabled
+                ? { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
+          >
+          {activeTab === 'home' && (
+            <HomeView
+              monthData={realMonthData}
+              creditCards={activeCreditCards}
+              summary={realSummary}
+              unpaidInvoicesTotal={realUpcomingOutflow.unpaidInvoices}
+              pendingBillsTotal={realUpcomingOutflow.pendingRecurringBills}
+              habits={appData.habits || []}
+              appointments={appData.appointments || []}
+              allMonths={appDataWithRealMonth.months}
+              currentMonth={realMonth}
+              currentYear={realYear}
+              hideValues={hideValues}
+              animationsEnabled={effectiveAnimationsEnabled}
+              pilaContext={pilaContext}
+              onQuickEntrySubmit={handleQuickEntrySubmit}
+              onToggleHabitDate={handleToggleHabitDate}
+              onToggleAppointment={handleToggleAppointment}
+              onLaunchAppointmentExpense={handleLaunchAppointmentExpense}
+              onDepositCofrinho={handleOpenAddExpenseForCategory}
+              onQuickCreateCofrinho={() => {
+                handleChangeTab('goals');
+                handleOpenNewCofrinhoModal();
+              }}
+              onQuickCreateAppointment={() => {
+                setHomeAppointmentCreateToken((t) => t + 1);
+                handleChangeTab('calendar');
+              }}
+              onQuickCreateHabit={() => {
+                setHomeHabitCreateToken((t) => t + 1);
+                handleChangeTab('routine');
+              }}
+              onOpenFinance={(sub) => {
+                if (sub) setFinanceSubTab(sub);
+                handleChangeTab('budget');
+              }}
+              onOpenAgenda={() => handleChangeTab('calendar')}
+              onOpenRoutine={() => handleChangeTab('routine')}
+              onOpenGoals={() => handleChangeTab('goals')}
+            />
+          )}
+
           {activeTab === 'budget' && (
-            <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[360px_1fr] lg:gap-8 lg:items-start">
-              {/* Left Sticky Column: Month Summary & Balance Alert */}
-              <div className="space-y-3 lg:sticky lg:top-24">
-                <SummaryCards
-                  summary={summary}
-                  currentMonth={currentMonth}
-                  currentYear={currentYear}
-                  incomesCount={(currentMonthData.incomes || []).length}
-                  comparison={monthComparison}
-                  hideValues={hideValues}
-                  animationsEnabled={effectiveAnimationsEnabled}
-                  resetKey={pageResetKey}
-                  onEditIncome={handleOpenIncomeModalDefault}
-                  onAddIncome={handleOpenIncomeModalDefault}
-                />
+            <div className="space-y-4 min-w-0 w-full">
+              {/* Top Finance Sub-Tabs (Resumo, Cartões, Contas, Categorias, Raio-X) */}
+              <FinanceSubTabs
+                activeSubTab={financeSubTab}
+                onChangeSubTab={setFinanceSubTab}
+                cardsCount={activeCreditCards.length}
+                subscriptionsCount={(appData.recurringTemplates || []).filter((t) => t.type === 'expense' && t.active).length}
+                limitsCount={budgetCategoriesCount}
+              />
 
-                {/* Subtle Negative Free Money Alert */}
-                {summary.freeMoney < 0 && (
-                  <aside
-                    aria-label="Aviso de orçamento"
-                    className="px-4 py-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2.5"
-                  >
-                    <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
-                    <p className="leading-relaxed">
-                      Você orçou mais do que a renda deste mês. Ajuste as categorias para equilibrar.
-                    </p>
-                  </aside>
-                )}
-              </div>
-
-              {/* Right Column: Categories Section */}
-              <section data-tour-id="categories-section" aria-label="Categorias de Orçamento" className="space-y-3">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-display">
-                    Categorias · {currentMonthData.categories.length}
-                  </h2>
-
-                  <div className="flex items-center gap-1.5">
-                    {hasPrevCategories && currentMonthData.categories.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleCopyFromPrevious}
-                        aria-label="Reimportar categorias do mês anterior"
-                        title="Copiar categorias do mês anterior"
-                        className="px-3 py-1.5 rounded-full bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-50 dark:hover:bg-[#16161b] text-xs font-medium inline-flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3 text-zinc-400 dark:text-zinc-500" />
-                        <span className="hidden xs:inline">Copiar anterior</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setCategoryModalState({ isOpen: true, category: null })}
-                      aria-label="Adicionar nova categoria"
-                      className="py-1.5 px-3.5 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 active:scale-95 dark:text-zinc-950 text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
-                      <span>Nova</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* If no categories exist for this month */}
-                {currentMonthData.categories.length === 0 ? (
-                  <CopyPreviousMonthBanner
-                    prevMonth={prevMonthInfo.month}
-                    prevYear={prevMonthInfo.year}
-                    hasPrevCategories={hasPrevCategories}
-                    prevCategoriesCount={prevMonthData?.categories.length || 0}
-                    animationsEnabled={animationsEnabled}
-                    onCopy={handleCopyFromPrevious}
-                    onAddManual={() => setCategoryModalState({ isOpen: true, category: null })}
-                  />
-                ) : (
-                  /* Category Cards List with Drag & Drop Reorder */
-                  <Reorder.Group
-                    axis="y"
-                    values={currentMonthData.categories}
-                    onReorder={handleReorderCategories}
-                    className="space-y-2.5 list-none p-0 m-0"
-                  >
-                    {summary.categoriesSummary.map((summaryItem) => {
-                      const category = summaryItem.category;
-                      return (
-                        <ReorderableCategoryItem
-                          key={category.id}
-                          category={category}
-                          spent={summaryItem.spent}
-                          remaining={summaryItem.remaining}
-                          percentage={summaryItem.percentage}
-                          isOverBudget={summaryItem.isOverBudget}
-                          freeMoney={summary.freeMoney}
-                          cumulativeGoalSaved={
-                            category.kind === 'goal'
-                              ? cumulativeGoalsById[category.id]
-                              : undefined
-                          }
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={financeSubTab}
+                  className="min-w-0 w-full"
+                  initial={effectiveAnimationsEnabled ? { opacity: 0, y: 4 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={effectiveAnimationsEnabled ? { opacity: 0, y: -3 } : undefined}
+                  transition={
+                    effectiveAnimationsEnabled
+                      ? { duration: 0.14, ease: [0.22, 1, 0.36, 1] }
+                      : { duration: 0 }
+                  }
+                >
+                  {financeSubTab === 'overview' && (
+                    <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-[360px_1fr] lg:gap-5 lg:items-start">
+                      {/* Left Sticky Column: Month Summary & Alert */}
+                      <div className="space-y-3 lg:sticky lg:top-20">
+                        <SummaryCards
+                          summary={summary}
+                          currentMonth={currentMonth}
+                          currentYear={currentYear}
+                          incomesCount={(currentMonthData.incomes || []).length}
+                          unpaidInvoicesTotal={upcomingOutflow.unpaidInvoices}
+                          pendingBillsTotal={upcomingOutflow.pendingRecurringBills}
+                          comparison={monthComparison}
                           hideValues={hideValues}
                           animationsEnabled={effectiveAnimationsEnabled}
                           resetKey={pageResetKey}
-                          currentMonth={currentMonth}
-                          currentYear={currentYear}
-                          onAddExpense={handleOpenAddExpenseForCategory}
-                          onEditCategory={handleOpenEditCategory}
-                          onEditExpense={handleOpenEditExpense}
-                          onDeleteExpense={handleDeleteExpense}
-                          onCoverWithFreeMoney={handleCoverWithFreeMoney}
+                          onEditIncome={handleOpenIncomeModalDefault}
+                          onAddIncome={handleOpenIncomeModalDefault}
+                          onAddExpense={handleQuickAddExpenseNav}
+                          onOpenCards={() => setFinanceSubTab('cards')}
+                          onOpenSubscriptions={() => setFinanceSubTab('subscriptions')}
                         />
-                      );
-                    })}
-                  </Reorder.Group>
-                )}
 
-                {/* Quick Add Category Prompt at bottom if categories exist */}
-                {currentMonthData.categories.length > 0 && (
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setCategoryModalState({ isOpen: true, category: null })}
-                      className="w-full py-2.5 rounded-2xl border border-dashed border-zinc-200/90 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/[0.16] hover:bg-white/60 dark:hover:bg-white/[0.02] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Adicionar categoria</span>
-                    </button>
-                  </div>
-                )}
-              </section>
+                        {/* Subtle Negative Balance Alert */}
+                        {summary.totalRemaining < 0 && (
+                          <aside
+                            aria-label="Aviso de saldo negativo"
+                            className="px-4 py-3 rounded-[22px] bg-rose-50/75 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2.5"
+                          >
+                            <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
+                            <p className="leading-relaxed">
+                              Seus gastos passaram da renda deste mês. Ajuste ou lance uma entrada para equilibrar.
+                            </p>
+                          </aside>
+                        )}
+                      </div>
+
+                      {/* Right Column: Clean Ledger Feed */}
+                      <LedgerList
+                        monthData={currentMonthData}
+                        creditCards={activeCreditCards}
+                        hideValues={hideValues}
+                        onAddNew={handleQuickAddExpenseNav}
+                        onEditExpense={handleOpenEditExpense}
+                        onDeleteExpense={handleDeleteExpense}
+                        onEditIncome={handleCalendarEditIncome}
+                        onDeleteIncome={handleDeleteIncomeEntry}
+                      />
+                    </div>
+                  )}
+
+                  {financeSubTab === 'cards' && (
+                    <CreditCardsView
+                      appData={appDataWithActiveMonth}
+                      currentMonth={currentMonth}
+                      currentYear={currentYear}
+                      hideValues={hideValues}
+                      animationsEnabled={effectiveAnimationsEnabled}
+                      onAddCard={() => setCardModalState({ isOpen: true, card: null })}
+                      onEditCard={(card) => setCardModalState({ isOpen: true, card })}
+                      onAddExpenseOnCard={handleOpenAddExpenseOnCard}
+                      onTogglePaidInvoice={handleTogglePaidInvoice}
+                      onEditExpense={handleOpenEditCardExpense}
+                      onDeleteExpense={handleDeleteExpense}
+                    />
+                  )}
+
+                  {financeSubTab === 'subscriptions' && (
+                    <SubscriptionsView
+                      templates={appData.recurringTemplates || []}
+                      creditCards={activeCreditCards}
+                      currentMonth={currentMonth}
+                      currentYear={currentYear}
+                      appliedIds={currentMonthData.appliedRecurringIds || []}
+                      hideValues={hideValues}
+                      animationsEnabled={effectiveAnimationsEnabled}
+                      onAddTemplate={handleAddSubscriptionTemplate}
+                      onUpdateTemplate={handleUpdateRecurringTemplate}
+                      onToggleTemplate={handleToggleRecurringTemplate}
+                      onDeleteTemplate={handleDeleteRecurringTemplate}
+                    />
+                  )}
+
+                  {financeSubTab === 'limits' && (
+                    <LimitsAndGoalsView
+                      summary={summary}
+                      categories={currentMonthData.categories}
+                      prevMonth={prevMonthInfo.month}
+                      prevYear={prevMonthInfo.year}
+                      hasPrevCategories={hasPrevCategories}
+                      prevCategoriesCount={prevBudgetCategoriesCount}
+                      hideValues={hideValues}
+                      animationsEnabled={effectiveAnimationsEnabled}
+                      resetKey={pageResetKey}
+                      onCreateCategory={handleOpenNewCategoryModal}
+                      onAddPresetCategory={handleAddPresetCategory}
+                      onSeedDefaultCategories={handleSeedDefaultCategories}
+                      onCopyPreviousMonth={handleCopyFromPrevious}
+                      onReorderCategories={handleReorderCategories}
+                      onAddExpense={handleOpenAddExpenseForCategory}
+                      onEditCategory={handleOpenEditCategory}
+                      onEditExpense={handleOpenEditExpense}
+                      onDeleteExpense={handleDeleteExpense}
+                    />
+                  )}
+
+                  {financeSubTab === 'raiox' && (
+                    <StatementRaioxView
+                      categories={currentMonthData.categories}
+                      creditCards={activeCreditCards}
+                      existingSubscriptionNames={existingSubscriptionNames}
+                      currentMonth={currentMonth}
+                      currentYear={currentYear}
+                      hideValues={hideValues}
+                      onImportItems={handleImportRaioxItems}
+                      onCreateSubscription={handleCreateSubscriptionFromRaiox}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
           )}
 
-          {/* Aba Calendário de Gastos */}
+          {/* Aba Agenda (Compromissos + Movimentações) */}
           {activeTab === 'calendar' && (
               <ExpensesCalendar
                 currentMonth={currentMonth}
                 currentYear={currentYear}
                 monthData={currentMonthData}
+                creditCards={activeCreditCards}
+                appointments={appData.appointments || []}
+                openAppointmentToken={homeAppointmentCreateToken}
                 hideValues={hideValues}
                 animationsEnabled={effectiveAnimationsEnabled}
                 resetKey={pageResetKey}
@@ -2037,6 +2731,43 @@ export default function App() {
                 onOpenIncomeModal={handleCalendarOpenIncome}
                 onEditIncomeEntry={handleCalendarEditIncome}
                 onDeleteIncomeEntry={handleDeleteIncomeEntry}
+                onAddAppointment={handleAddAppointment}
+                onUpdateAppointment={handleUpdateAppointment}
+                onToggleAppointment={handleToggleAppointment}
+                onDeleteAppointment={handleDeleteAppointment}
+                onLaunchAppointmentExpense={handleLaunchAppointmentExpense}
+              />
+          )}
+
+          {/* Aba Rotina & Hábitos */}
+          {activeTab === 'routine' && (
+              <RoutineView
+                habits={appData.habits || []}
+                animationsEnabled={effectiveAnimationsEnabled}
+                openCreateToken={homeHabitCreateToken}
+                onAddHabit={handleAddHabit}
+                onUpdateHabit={handleUpdateHabit}
+                onToggleHabitDate={handleToggleHabitDate}
+                onDeleteHabit={handleDeleteHabit}
+              />
+          )}
+
+          {/* Aba Cofrinhos (Metas) */}
+          {activeTab === 'goals' && (
+              <MetasView
+                categories={currentMonthData.categories}
+                allMonths={appDataWithActiveMonth.months}
+                currentMonth={currentMonth}
+                currentYear={currentYear}
+                profile={profile}
+                hideValues={hideValues}
+                animationsEnabled={effectiveAnimationsEnabled}
+                onOpenNewCofrinho={handleOpenNewCofrinhoModal}
+                onEditCofrinho={handleOpenEditCategory}
+                onDeleteCofrinho={handleDeleteCategory}
+                onOpenCofrinhoExpense={handleOpenAddExpenseForCategory}
+                onOpenCofrinhoWithdraw={handleOpenCofrinhoWithdraw}
+                onOpenProfile={() => handleChangeTab('profile')}
               />
           )}
 
@@ -2057,10 +2788,6 @@ export default function App() {
               <SettingsView
                 appData={settingsAppData}
                 currentMonthData={currentMonthData}
-                recurringTemplates={appData.recurringTemplates || []}
-                onToggleRecurringTemplate={handleToggleRecurringTemplate}
-                onUpdateRecurringTemplate={handleUpdateRecurringTemplate}
-                onDeleteRecurringTemplate={handleDeleteRecurringTemplate}
                 onImport={handleImportData}
                 onReset={handleResetData}
                 animationsEnabled={animationsEnabled}
@@ -2070,7 +2797,8 @@ export default function App() {
                 onOpenTutorial={handleOpenTutorial}
               />
           )}
-        </div>
+          </motion.div>
+        </AnimatePresence>
 
         {/* Rodapé do App */}
         <footer className="mt-8 mb-1 text-center">
@@ -2116,6 +2844,7 @@ export default function App() {
       {/* Category Modal with in-app deletion */}
       <CategoryModal
         category={categoryModalState.category}
+        lockedKind={categoryModalState.lockedKind}
         isOpen={categoryModalState.isOpen}
         animationsEnabled={animationsEnabled}
         onClose={() => setCategoryModalState({ isOpen: false, category: null })}
@@ -2123,38 +2852,65 @@ export default function App() {
         onDelete={handleDeleteCategory}
       />
 
-      {/* Expense Modal (supports direct category, edit, installments, recurring & goals) */}
-      <ExpenseModal
-        category={expenseModalState.category}
-        categories={currentMonthData.categories}
-        allMonths={appData.months}
-        recurringTemplates={appData.recurringTemplates || []}
-        currentMonth={currentMonth}
-        currentYear={currentYear}
-        allowCategorySelection={expenseModalState.allowCategorySelection}
-        editingExpense={expenseModalState.editingExpense}
-        isOpen={expenseModalState.isOpen}
-        hideValues={hideValues}
-        monthlyIncome={summary.income}
-        animationsEnabled={animationsEnabled}
-        onClose={() =>
-          setExpenseModalState({
-            isOpen: false,
-            category: null,
-            allowCategorySelection: false,
-            defaultKind: 'expense',
-            editingExpense: null,
-          })
-        }
-        onAddExpense={handleAddExpense}
-        onUpdateExpense={handleUpdateExpense}
-        onAddInstallments={handleAddInstallments}
-        onAddRecurringExpense={handleAddRecurringExpense}
-        onDeleteExpense={handleDeleteExpense}
-        onOpenCreateCategory={() => setCategoryModalState({ isOpen: true, category: null })}
-        defaultDate={expenseModalState.defaultDate}
-        defaultKind={expenseModalState.defaultKind}
+      {/* Credit Card Modal */}
+      <CreditCardModal
+        card={cardModalState.card}
+        isOpen={cardModalState.isOpen}
+        onClose={() => setCardModalState({ isOpen: false, card: null })}
+        onSave={handleSaveCreditCard}
+        onDelete={handleDeleteCreditCard}
       />
+
+      {/* Expense Modal (supports optional category, direct expenses, credit cards, installments & recurring) */}
+      {(() => {
+        const modalMonthData =
+          (expenseModalState.sourceMonthKey &&
+            appDataWithActiveMonth.months[expenseModalState.sourceMonthKey]) ||
+          currentMonthData;
+        return (
+          <ExpenseModal
+            category={expenseModalState.category}
+            categories={modalMonthData.categories}
+            directExpenses={modalMonthData.directExpenses || []}
+            creditCards={activeCreditCards}
+            allMonths={appData.months}
+            recurringTemplates={appData.recurringTemplates || []}
+            currentMonth={modalMonthData.month}
+            currentYear={modalMonthData.year}
+            allowCategorySelection={expenseModalState.allowCategorySelection}
+            editingExpense={expenseModalState.editingExpense}
+            isOpen={expenseModalState.isOpen}
+            hideValues={hideValues}
+            monthlyIncome={summary.income}
+            animationsEnabled={animationsEnabled}
+            onClose={() =>
+              setExpenseModalState({
+                isOpen: false,
+                category: null,
+                allowCategorySelection: false,
+                defaultKind: 'expense',
+                defaultCardId: '',
+                editingExpense: null,
+              })
+            }
+            onAddExpense={handleAddExpense}
+            onUpdateExpense={handleUpdateExpense}
+            onAddInstallments={handleAddInstallments}
+            onAddRecurringExpense={handleAddRecurringExpense}
+            onDeleteExpense={(catId, expId) =>
+              handleDeleteExpense(catId, expId, expenseModalState.sourceMonthKey)
+            }
+            onOpenCreateCategory={() =>
+              setCategoryModalState({ isOpen: true, category: null, lockedKind: 'budget' })
+            }
+            defaultDate={expenseModalState.defaultDate}
+            defaultKind={expenseModalState.defaultKind}
+            defaultCardId={expenseModalState.defaultCardId}
+            defaultAmount={expenseModalState.defaultAmount}
+            defaultDescription={expenseModalState.defaultDescription}
+          />
+        );
+      })()}
 
       {/* Onboarding Tutorial Modal */}
       <OnboardingTutorialModal
@@ -2162,12 +2918,11 @@ export default function App() {
         onClose={() => setIsOnboardingOpen(false)}
         onComplete={handleCompleteOnboarding}
         activeTab={activeTab}
+        financeSubTab={financeSubTab}
         onNavigateTab={handleChangeTab}
+        onNavigateFinanceSubTab={setFinanceSubTab}
         animationsEnabled={animationsEnabled}
       />
-
-      {/* PWA Offline indicator */}
-      <OfflineIndicator />
 
       {/* Undo Toast for quick recovery of deletions */}
       <UndoToast
@@ -2176,30 +2931,13 @@ export default function App() {
         onDismiss={dismissUndoToast}
       />
 
-      {/* Barra de Navegação Inferior — desliza suavemente com CSS transform leve sem camada Framer Motion permanente */}
-      <div
-        aria-hidden={activePage !== 'app'}
-        className={`fixed bottom-0 left-0 right-0 z-[45] pointer-events-none transition-[transform,visibility] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          animationsEnabled ? 'duration-250' : 'duration-0'
-        } ${
-          activePage === 'app'
-            ? 'translate-y-0 visible'
-            : 'translate-y-28 invisible [&_*]:pointer-events-none'
-        }`}
-      >
+      {/* Barra de Navegação Inferior — desliza suavemente com CSS transform leve */}
+      <div className="fixed bottom-0 left-0 right-0 z-[45] pointer-events-none">
         <BottomNav
           activeTab={activeTab}
+          financeSubTab={financeSubTab}
           onChangeTab={handleChangeTab}
-          onQuickAddExpense={handleQuickAddExpenseNav}
-          onQuickAddIncome={handleOpenIncomeModalDefault}
-          onQuickCreateCategory={handleOpenNewCategoryModal}
-          onJumpToToday={handleJumpToTodayNav}
-          theme={theme}
-          onToggleTheme={handleToggleThemeNav}
-          hasUnseenCalendarEvents={hasUnseenCalendarMovements}
-          unseenBadgesCount={unseenBadgesCount}
-          hideValues={hideValues}
-          onToggleHideValues={handleToggleHideValues}
+          onChangeFinanceSubTab={setFinanceSubTab}
           animationsEnabled={animationsEnabled}
         />
       </div>

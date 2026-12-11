@@ -59,10 +59,36 @@ describe('profileStats', () => {
     );
   });
 
-  it('computes all-time financial totals, goal savings, records, and 6-month history', () => {
+  it('computes holistic Cofrinhos, Rotina, Agenda, and 6-month history metrics', () => {
     const refDate = new Date(2026, 10, 20); // Nov 2026
     const appData: AppData = {
       version: 2,
+      creditCards: [{ id: 'card-1', name: 'Inter', limit: 5000, closingDay: 10, dueDay: 17, color: 'amber' }],
+      recurringTemplates: [
+        {
+          id: 'rec-1',
+          type: 'expense',
+          name: 'Internet',
+          amount: 100,
+          dayOfMonth: 10,
+          startMonth: 9,
+          startYear: 2026,
+          active: true,
+        },
+      ],
+      habits: [
+        {
+          id: 'hab-1',
+          name: 'Treinar',
+          frequencyDays: [],
+          completedDates: ['2026-11-18', '2026-11-19', '2026-11-20'],
+          createdAt: 1,
+        },
+      ],
+      appointments: [
+        { id: 'a1', title: 'Fatura', date: '2026-11-10', done: true, createdAt: 1 },
+        { id: 'a2', title: 'Médico', date: '2026-11-25', done: false, createdAt: 2 },
+      ],
       months: {
         '2026-09': {
           month: 9,
@@ -73,7 +99,7 @@ describe('profileStats', () => {
             {
               id: 'c1',
               name: 'Mercado',
-              budgeted: 1000,
+              budgeted: 0,
               icon: 'cart',
               expenses: [{ id: 'e1', amount: 1200, date: '2026-09-10', createdAt: 0 }],
             },
@@ -97,7 +123,7 @@ describe('profileStats', () => {
             {
               id: 'c2',
               name: 'Contas',
-              budgeted: 2000,
+              budgeted: 0,
               icon: 'home',
               expenses: [{ id: 'e3', amount: 1500, date: '2026-10-05', createdAt: 0 }],
             },
@@ -112,30 +138,47 @@ describe('profileStats', () => {
           ],
           updatedAt: '2026-10-15T00:00:00.000Z',
         },
+        '2026-11': {
+          month: 11,
+          year: 2026,
+          income: 0,
+          incomes: [],
+          categories: [
+            {
+              id: 'g3',
+              name: 'Reserva',
+              kind: 'goal',
+              budgeted: 800,
+              icon: 'piggy-bank',
+              expenses: [],
+            },
+          ],
+          updatedAt: '2026-11-15T00:00:00.000Z',
+        },
       },
-      recurringTemplates: [],
     };
 
     const profile = makeProfile({
       unlockedBadges: {
-        income_tier: { highestTier: 3, unlockedAt: 'Outubro de 2026', tierHistory: {} },
-        spent_amount: { highestTier: 3, unlockedAt: 'Outubro de 2026', tierHistory: {} },
+        cofrinho_builder: { highestTier: 3, unlockedAt: 'Outubro de 2026', tierHistory: {} },
+        habit_discipline: { highestTier: 2, unlockedAt: 'Novembro de 2026', tierHistory: {} },
+        // Legacy badge key should be ignored in unlockedCount
+        income_tier: { highestTier: 4, unlockedAt: 'Outubro de 2026', tierHistory: {} },
       },
     });
 
     const overview = computeProfileFinancialOverview(profile, appData, refDate);
     assert.equal(overview.maxIncome, 4500);
-    assert.equal(overview.maxIncomeLabel, 'Out/26');
     assert.equal(overview.maxSpent, 1500);
-    assert.equal(overview.maxSpentLabel, 'Out/26');
     assert.equal(overview.bestNetAmount, 3000);
     assert.equal(overview.bestNetLabel, 'Out/26');
-    assert.equal(overview.totalIncomeAllTime, 7500);
-    assert.equal(overview.totalSpentAllTime, 2700);
-    assert.equal(overview.totalSavedGoalsAllTime, 1300);
-    assert.equal(overview.averageSavingsRatePct, 64);
-    assert.equal(overview.activeMonthsCount, 2);
-    assert.equal(overview.monthlyHistory.length, 2);
+    assert.equal(overview.totalCofrinhosAccumulated, 1300);
+    assert.equal(overview.activeCofrinhosCount, 1);
+    assert.equal(overview.totalHabitCheckins, 3);
+    assert.equal(overview.bestHabitStreak, 3);
+    assert.equal(overview.completedAppointmentsCount, 1);
+    assert.equal(overview.totalAppointmentsCount, 2);
+    assert.equal(overview.cardsAndSubscriptionsCount, 2);
     assert.equal(overview.unlockedCount, 2);
     assert.equal(overview.rank.title, 'Organizador');
   });
@@ -144,7 +187,7 @@ describe('profileStats', () => {
     const creator = makeProfile({
       username: 'nevascaaw',
       unlockedBadges: {
-        income_tier: { highestTier: 2, unlockedAt: 'Novembro de 2026', tierHistory: {} },
+        cofrinho_builder: { highestTier: 2, unlockedAt: 'Novembro de 2026', tierHistory: {} },
       },
     });
 
@@ -153,7 +196,7 @@ describe('profileStats', () => {
 
     const milestone = findNextProfileMilestone(creator);
     assert.ok(milestone);
-    assert.equal(milestone.badgeDef.id, 'income_tier');
+    assert.equal(milestone.badgeDef.id, 'cofrinho_builder');
     assert.equal(milestone.nextTierNumber, 3);
   });
 

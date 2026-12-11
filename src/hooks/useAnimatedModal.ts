@@ -79,6 +79,18 @@ export function useAnimatedModal({
     [duration]
   );
 
+  // Allow dismissing modals via Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleClose]);
+
   return {
     isRendered,
     isClosing,

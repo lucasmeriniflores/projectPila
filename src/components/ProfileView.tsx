@@ -9,6 +9,10 @@ import {
   Award,
   Target,
   ChevronRight,
+  PiggyBank,
+  Flame,
+  CalendarCheck,
+  TrendingUp,
 } from 'lucide-react';
 import { UserProfile, BadgeDefinition } from '../types/profile';
 import { AppData } from '../types/finance';
@@ -63,20 +67,17 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
   );
 
   const {
-    maxIncome: animatedMaxIncome,
-    maxSpent: animatedMaxSpent,
-    savedGoals: animatedSavedGoals,
+    cofrinhosTotal: animatedCofrinhosTotal,
     bestNet: animatedBestNet,
   } = useCountUpGroup(
     {
-      maxIncome: overview.maxIncome,
-      maxSpent: overview.maxSpent,
-      savedGoals: overview.totalSavedGoalsAllTime,
+      cofrinhosTotal: overview.totalCofrinhosAccumulated,
       bestNet: overview.bestNetAmount,
     },
     animationsEnabled,
     resetKey
   );
+
   const animatedBadgesProgress = useMountProgress(
     overview.badgesProgressPct,
     animationsEnabled,
@@ -87,6 +88,8 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
     animationsEnabled,
     resetKey
   );
+  const barRiseRatio =
+    useMountProgress(100, animationsEnabled, resetKey) / 100;
 
   const avatarPreset =
     DEFAULT_AVATARS.find((a) => a.id === profile.avatarId) || DEFAULT_AVATARS[0];
@@ -150,19 +153,19 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
   }, [overview.monthlyHistory]);
 
   return (
-    <div className="pb-6 lg:grid lg:grid-cols-[340px_1fr] lg:gap-7 lg:items-start space-y-5 lg:space-y-0">
-      {/* Left Column: Identity Hero + Next Milestone */}
+    <div className="pb-10 lg:grid lg:grid-cols-[330px_1fr] lg:gap-6 lg:items-start space-y-5 lg:space-y-0">
+      {/* Left Column: Identity Card + Next Milestone */}
       <div className="space-y-4 lg:sticky lg:top-24">
         <section
           data-tour-id="profile-banner"
           aria-label="Informações do Perfil"
-          className="overflow-hidden rounded-2xl bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07]"
+          className="overflow-hidden rounded-[28px] liquid-glass-card"
         >
           {/* Dynamic Evolving Banner */}
           <div
             data-testid="profile-evolving-banner"
             data-banner-stage={overview.banner.stageNumber}
-            className={`relative h-28 overflow-hidden px-4 pt-3.5 pb-3 flex flex-col justify-between transition-colors duration-500 ${overview.banner.bannerBgClass}`}
+            className={`relative h-32 overflow-hidden px-4 pt-3.5 pb-3.5 flex flex-col justify-between transition-colors duration-500 ${overview.banner.bannerBgClass}`}
           >
             <div
               aria-hidden="true"
@@ -205,23 +208,6 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                   strokeWidth="1.2"
                 />
               )}
-              {overview.banner.stageNumber >= 4 && (
-                <circle
-                  cx="335"
-                  cy="38"
-                  r="42"
-                  fill="none"
-                  stroke={overview.banner.strokeColor}
-                  strokeDasharray="3 4"
-                  strokeWidth="1"
-                />
-              )}
-              {overview.banner.stageNumber >= 5 && (
-                <path
-                  d="M 280 18 L 283 25 L 290 28 L 283 31 L 280 38 L 277 31 L 270 28 L 277 25 Z"
-                  fill={overview.banner.strokeColor}
-                />
-              )}
             </svg>
 
             <div className="relative z-10 flex items-start justify-between gap-2">
@@ -245,7 +231,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
             </div>
 
             <p
-              className={`relative z-10 text-[10px] text-right pl-[88px] leading-snug ${overview.banner.subtextColorClass}`}
+              className={`relative z-10 text-[10px] text-right pl-[88px] pb-1 leading-snug ${overview.banner.subtextColorClass}`}
             >
               {overview.banner.nextStageHint}
             </p>
@@ -253,13 +239,13 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
 
           {/* Identity Content */}
           <div className="px-5 pb-5 pt-0 space-y-3.5">
-            <div className="flex items-end justify-start -mt-8 relative z-10">
+            <div className="flex items-end justify-between -mt-8 relative z-10">
               <div className="relative group shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsAvatarModalOpen(true)}
                   aria-label="Alterar foto de perfil"
-                  className={`relative w-[72px] h-[72px] rounded-2xl overflow-hidden bg-zinc-100 dark:bg-[#15151a] flex items-center justify-center cursor-pointer transition-transform group-hover:scale-[1.03] active:scale-95 outline-none border-[3px] border-white dark:border-[#101013] shadow-sm ${
+                  className={`relative w-[72px] h-[72px] rounded-2xl overflow-hidden bg-white/80 dark:bg-zinc-900/90 flex items-center justify-center cursor-pointer transition-transform group-hover:scale-[1.03] active:scale-95 outline-none border-[3px] border-white/90 dark:border-zinc-900 shadow-sm ${
                     isCreator
                       ? 'ring-2 ring-amber-400'
                       : 'ring-1 ring-zinc-200/80 dark:ring-white/[0.14]'
@@ -287,71 +273,80 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                   type="button"
                   onClick={() => setIsAvatarModalOpen(true)}
                   aria-label="Escolher avatar"
-                  className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white dark:bg-[#18181f] border border-zinc-200 dark:border-white/[0.12] text-zinc-700 dark:text-zinc-200 flex items-center justify-center shadow-xs cursor-pointer transition active:scale-95"
+                  className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white/90 dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-white/[0.15] text-zinc-700 dark:text-zinc-200 flex items-center justify-center shadow-xs cursor-pointer transition active:scale-95"
                 >
                   <Camera className="w-3 h-3" />
                 </button>
               </div>
+
+              <div className="pt-8 shrink-0">
+                <PilaMascot
+                  size={34}
+                  mood={overview.averageSavingsRatePct >= 0 ? 'happy' : 'concerned'}
+                  animationsEnabled={animationsEnabled}
+                  interactive
+                  ariaLabel="Pila no perfil"
+                />
+              </div>
             </div>
 
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                {!isEditingName ? (
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {profile.username ? (
-                        <>
-                          <h2 className="text-base font-bold text-zinc-900 dark:text-white font-display tracking-tight truncate max-w-[210px]">
-                            @{profile.username}
-                          </h2>
-                          {isCreator && (
-                            <span
-                              title="Criador & Dono do App"
-                              className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider"
-                            >
-                              <Crown className="w-3 h-3" />
-                              <span>Criador</span>
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTempUsername(profile.username || '');
-                              setIsEditingName(true);
-                            }}
-                            aria-label="Editar nome de usuário"
-                            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            <div className="min-w-0">
+              {!isEditingName ? (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {profile.username ? (
+                      <>
+                        <h2 className="text-base font-bold text-zinc-900 dark:text-white font-display tracking-tight truncate max-w-[210px]">
+                          @{profile.username}
+                        </h2>
+                        {isCreator && (
+                          <span
+                            title="Criador & Dono do App"
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider"
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      ) : (
+                            <Crown className="w-3 h-3" />
+                            <span>Criador</span>
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
-                            setTempUsername('');
+                            setTempUsername(profile.username || '');
                             setIsEditingName(true);
                           }}
-                          aria-label="Definir nome de usuário"
-                          className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer group"
+                          aria-label="Editar nome de usuário"
+                          className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                         >
-                          <span className="text-base font-bold font-display">@seu_nome</span>
-                          <Edit2 className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white" />
+                          <Edit2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {overview.rank.title}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
-                        <Calendar className="w-3 h-3 text-zinc-400 shrink-0" />
-                        <span>Desde {memberSinceDate}</span>
-                      </span>
-                    </div>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTempUsername('');
+                          setIsEditingName(true);
+                        }}
+                        aria-label="Definir nome de usuário"
+                        className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer group"
+                      >
+                        <span className="text-base font-bold font-display">@seu_nome</span>
+                        <Edit2 className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white" />
+                      </button>
+                    )}
                   </div>
-                ) : (
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {overview.rank.title}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
+                      <Calendar className="w-3 h-3 text-zinc-400 shrink-0" />
+                      <span>Desde {memberSinceDate}</span>
+                    </span>
+                  </div>
+                </div>
+              ) : (
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider block">
                     Nome de usuário
@@ -371,7 +366,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                         }}
                         autoFocus
                         placeholder="seu_nome"
-                        className="w-full pl-7 pr-3 py-1.5 rounded-full bg-zinc-50 dark:bg-[#09090c] border border-zinc-300 dark:border-white/[0.12] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-white"
+                        className="w-full pl-7 pr-3 py-1.5 rounded-full bg-white/75 dark:bg-white/[0.06] border border-zinc-200/80 dark:border-white/[0.12] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                     <button
@@ -389,24 +384,13 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                         setIsEditingName(false);
                       }}
                       aria-label="Cancelar edição"
-                      className="p-2 rounded-full bg-zinc-100 dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-400 cursor-pointer active:scale-95 transition shrink-0"
+                      className="p-2 rounded-full bg-zinc-900/[0.06] dark:bg-white/[0.08] text-zinc-600 dark:text-zinc-300 cursor-pointer active:scale-95 transition shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                    </div>
                   </div>
-                )}
-              </div>
-
-              <div className="shrink-0 pt-0.5">
-                <PilaMascot
-                  size={36}
-                  mood={overview.averageSavingsRatePct >= 0 ? 'happy' : 'concerned'}
-                  animationsEnabled={animationsEnabled}
-                  interactive
-                  ariaLabel="Pila no perfil"
-                />
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="pt-1 space-y-1.5">
@@ -418,7 +402,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                   {overview.rank.tierPoints}/{overview.rank.maxTierPoints}
                 </span>
               </div>
-              <div className="w-full h-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800/80 overflow-hidden">
+              <div className="w-full h-1.5 rounded-full bg-zinc-900/[0.08] dark:bg-white/[0.08] overflow-hidden">
                 <div
                   className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
                   style={{
@@ -438,10 +422,10 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
           <button
             type="button"
             onClick={() => setSelectedBadge(overview.nextMilestone!.badgeDef)}
-            className="w-full text-left rounded-2xl bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/[0.14] p-4 transition flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99]"
+            className="w-full text-left rounded-[24px] liquid-glass-card hover:!border-emerald-500/40 p-4 transition flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99]"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-white/[0.06] flex items-center justify-center text-lg shrink-0">
+              <span className="w-10 h-10 rounded-full bg-emerald-500/12 dark:bg-emerald-500/15 flex items-center justify-center text-lg shrink-0">
                 {overview.nextMilestone.iconEmoji}
               </span>
               <div className="min-w-0">
@@ -462,192 +446,189 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
         )}
       </div>
 
-      {/* Right Column: Unified Histórico + Badges */}
-      <div className="space-y-6">
-        {/* Unified Histórico Card (4 unboxed records + 6-month chart) */}
-        <section aria-label="Resumo Histórico e Recordes" className="space-y-2.5">
+      {/* Right Column: Holistic Pillars + Cashflow History + Badges */}
+      <div className="space-y-5">
+        {/* Holistic 4-Pillar Strip */}
+        <section aria-label="Resumo no Pila" className="space-y-2.5">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-display">
-              Histórico
+              Seu Pila em números
             </h3>
-            <span className="text-[11px] text-zinc-500 font-display tabular-nums">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-display tabular-nums">
               {overview.activeMonthsCount}{' '}
-              {overview.activeMonthsCount === 1 ? 'mês' : 'meses'}
-              {overview.totalIncomeAllTime > 0 && (
-                <>
-                  {' · '}
-                  <span
-                    className={
-                      overview.averageSavingsRatePct >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                        : 'text-rose-600 dark:text-rose-400 font-semibold'
-                    }
-                  >
-                    {hideValues ? '••%' : `${overview.averageSavingsRatePct}%`} sobra
-                  </span>
-                </>
-              )}
+              {overview.activeMonthsCount === 1 ? 'mês ativo' : 'meses ativos'}
             </span>
           </div>
 
-          <div className="rounded-2xl bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden">
-            {/* Top Recordes Strip */}
-            <div className="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-[22px] liquid-glass-card p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
+                <PiggyBank className="w-3.5 h-3.5 shrink-0" />
+                <span>Cofrinhos</span>
+              </div>
+              <p className="text-[13.5px] font-bold font-display tabular-nums text-zinc-950 dark:text-white truncate">
+                {maskMoney(formatBRL(animatedCofrinhosTotal), hideValues)}
+              </p>
+              <span className="text-[10.5px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {overview.activeCofrinhosCount}{' '}
+                {overview.activeCofrinhosCount === 1 ? 'ativo' : 'ativos'}
+              </span>
+            </div>
+
+            <div className="rounded-[22px] liquid-glass-card p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                <Flame className="w-3.5 h-3.5 shrink-0" />
+                <span>Rotina</span>
+              </div>
+              <p className="text-[13.5px] font-bold font-display tabular-nums text-zinc-950 dark:text-white truncate">
+                {overview.totalHabitCheckins} {overview.totalHabitCheckins === 1 ? 'feito' : 'feitos'}
+              </p>
+              <span className="text-[10.5px] text-zinc-500 dark:text-zinc-400 block truncate">
+                Recorde {overview.bestHabitStreak}d seg.
+              </span>
+            </div>
+
+            <div className="rounded-[22px] liquid-glass-card p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                <CalendarCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Agenda</span>
+              </div>
+              <p className="text-[13.5px] font-bold font-display tabular-nums text-zinc-950 dark:text-white truncate">
+                {overview.completedAppointmentsCount}/{overview.totalAppointmentsCount}
+              </p>
+              <span className="text-[10.5px] text-zinc-500 dark:text-zinc-400 block truncate">
+                concluídos
+              </span>
+            </div>
+
+            <div className="rounded-[22px] liquid-glass-card p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <span>Melhor sobra</span>
+              </div>
+              <p
+                className={`text-[13.5px] font-bold font-display tabular-nums truncate ${
+                  overview.bestNetAmount < 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {maskMoney(formatBRL(animatedBestNet), hideValues)}
+              </p>
+              <span className="text-[10.5px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {overview.bestNetLabel || `${overview.cardsAndSubscriptionsCount} contas`}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Interactive 6-Month Cashflow Card */}
+        {overview.monthlyHistory.length > 0 && activeHistoryPoint && (
+          <section
+            aria-label="Histórico financeiro"
+            className="rounded-[26px] liquid-glass-card p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="min-w-0">
-                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
-                  Maior renda
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 font-display block truncate">
+                  {activeHistoryPoint.fullLabel}
                 </span>
-                <span className="mt-0.5 text-sm font-bold text-emerald-600 dark:text-emerald-400 font-display block truncate tabular-nums">
-                  {maskMoney(formatBRL(animatedMaxIncome), hideValues)}
-                </span>
-                <span className="text-[10px] text-zinc-400 dark:text-zinc-500 block truncate">
-                  {overview.maxIncomeLabel || '—'}
-                </span>
+                <div className="mt-0.5 flex items-center gap-3 text-[11px] font-display tabular-nums">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    +{maskMoney(formatBRL(activeHistoryPoint.income), hideValues)}
+                  </span>
+                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                    -{maskMoney(formatBRL(activeHistoryPoint.spent), hideValues)}
+                  </span>
+                  <span
+                    className={`font-semibold ${
+                      activeHistoryPoint.net >= 0
+                        ? 'text-zinc-900 dark:text-white'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    Saldo{' '}
+                    {maskMoney(
+                      formatBRL(Math.abs(activeHistoryPoint.net)),
+                      hideValues,
+                      activeHistoryPoint.net >= 0 ? '+' : '-'
+                    )}
+                  </span>
+                </div>
               </div>
 
-              <div className="min-w-0">
-                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
-                  Maior giro
+              <div className="flex items-center gap-3 text-[10px] text-zinc-500 shrink-0">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
+                  <span>Entrou</span>
                 </span>
-                <span className="mt-0.5 text-sm font-bold text-rose-600 dark:text-rose-400 font-display block truncate tabular-nums">
-                  {maskMoney(formatBRL(animatedMaxSpent), hideValues)}
-                </span>
-                <span className="text-[10px] text-zinc-400 dark:text-zinc-500 block truncate">
-                  {overview.maxSpentLabel || '—'}
-                </span>
-              </div>
-
-              <div className="min-w-0">
-                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
-                  Total guardado
-                </span>
-                <span className="mt-0.5 text-sm font-bold text-cyan-600 dark:text-cyan-400 font-display block truncate tabular-nums">
-                  {maskMoney(formatBRL(animatedSavedGoals), hideValues)}
-                </span>
-                <span className="text-[10px] text-zinc-400 dark:text-zinc-500 block truncate">
-                  cofrinhos
-                </span>
-              </div>
-
-              <div className="min-w-0">
-                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
-                  Melhor sobra
-                </span>
-                <span
-                  className={`mt-0.5 text-sm font-bold font-display block truncate tabular-nums ${
-                    overview.bestNetAmount < 0
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {maskMoney(formatBRL(animatedBestNet), hideValues)}
-                </span>
-                <span className="text-[10px] text-zinc-400 dark:text-zinc-500 block truncate">
-                  {overview.bestNetLabel || '—'}
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400" />
+                  <span>Gastou</span>
                 </span>
               </div>
             </div>
 
-            {/* Interactive 6-month Cashflow Chart */}
-            {overview.monthlyHistory.length > 0 && activeHistoryPoint && (
-              <div className="p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="min-w-0">
-                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 font-display block truncate">
-                      {activeHistoryPoint.fullLabel}
-                    </span>
-                    <div className="mt-0.5 flex items-center gap-3 text-[11px] font-display tabular-nums">
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                        +{maskMoney(formatBRL(activeHistoryPoint.income), hideValues)}
-                      </span>
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                        -{maskMoney(formatBRL(activeHistoryPoint.spent), hideValues)}
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          activeHistoryPoint.net >= 0
-                            ? 'text-zinc-900 dark:text-white'
-                            : 'text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        Saldo{' '}
-                        {maskMoney(
-                          formatBRL(Math.abs(activeHistoryPoint.net)),
-                          hideValues,
-                          activeHistoryPoint.net >= 0 ? '+' : '-'
-                        )}
-                      </span>
+            <div
+              className="grid gap-1.5 items-end"
+              style={{
+                gridTemplateColumns: `repeat(${overview.monthlyHistory.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {overview.monthlyHistory.map((pt) => {
+                const isSelected = pt.key === activeHistoryPoint.key;
+                const incPct = Math.max(8, Math.round((pt.income / maxHistoryBarValue) * 100));
+                const spentPct = Math.max(8, Math.round((pt.spent / maxHistoryBarValue) * 100));
+                return (
+                  <button
+                    key={pt.key}
+                    type="button"
+                    onClick={() => setSelectedHistoryKey(pt.key)}
+                    aria-label={`Ver resumo de ${pt.fullLabel}`}
+                    aria-pressed={isSelected}
+                    className={`w-full max-w-[72px] mx-auto flex flex-col items-center gap-1.5 py-2 px-2.5 rounded-2xl transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-zinc-900/[0.06] dark:bg-white/[0.04]'
+                        : 'hover:bg-zinc-900/[0.03] dark:hover:bg-white/[0.025]'
+                    }`}
+                  >
+                    <div className="h-14 w-full flex items-end justify-center gap-1">
+                      <div
+                        className="w-2 rounded-t-sm bg-emerald-500/90 dark:bg-emerald-400 transition-[height,opacity] duration-650 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        style={{
+                          height:
+                            pt.income > 0
+                              ? `${Math.max(4, Math.round(incPct * barRiseRatio))}%`
+                              : '4px',
+                          opacity: pt.income > 0 ? 1 : 0.25,
+                        }}
+                      />
+                      <div
+                        className="w-2 rounded-t-sm bg-rose-500/90 dark:bg-rose-400 transition-[height,opacity] duration-650 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        style={{
+                          height:
+                            pt.spent > 0
+                              ? `${Math.max(4, Math.round(spentPct * barRiseRatio))}%`
+                              : '4px',
+                          opacity: pt.spent > 0 ? 1 : 0.25,
+                        }}
+                      />
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 text-[10px] text-zinc-500 shrink-0">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
-                      <span>Entrou</span>
+                    <span
+                      className={`text-[10px] font-display truncate max-w-full ${
+                        isSelected
+                          ? 'font-bold text-zinc-900 dark:text-white'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {pt.shortLabel}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400" />
-                      <span>Gastou</span>
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  className="grid gap-1.5 items-end"
-                  style={{
-                    gridTemplateColumns: `repeat(${overview.monthlyHistory.length}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {overview.monthlyHistory.map((pt) => {
-                    const isSelected = pt.key === activeHistoryPoint.key;
-                    const incPct = Math.max(8, Math.round((pt.income / maxHistoryBarValue) * 100));
-                    const spentPct = Math.max(8, Math.round((pt.spent / maxHistoryBarValue) * 100));
-                    return (
-                      <button
-                        key={pt.key}
-                        type="button"
-                        onClick={() => setSelectedHistoryKey(pt.key)}
-                        aria-label={`Ver resumo de ${pt.fullLabel}`}
-                        aria-pressed={isSelected}
-                        className={`w-full max-w-[72px] mx-auto flex flex-col items-center gap-1.5 py-2 px-2.5 rounded-xl transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-zinc-100/90 dark:bg-white/[0.06]'
-                            : 'hover:bg-zinc-50 dark:hover:bg-white/[0.02]'
-                        }`}
-                      >
-                        <div className="h-14 w-full flex items-end justify-center gap-1">
-                          <div
-                            className="w-2 rounded-t-sm bg-emerald-500/90 dark:bg-emerald-400 transition-[height,opacity] duration-300"
-                            style={{
-                              height: pt.income > 0 ? `${incPct}%` : '4px',
-                              opacity: pt.income > 0 ? 1 : 0.25,
-                            }}
-                          />
-                          <div
-                            className="w-2 rounded-t-sm bg-rose-500/90 dark:bg-rose-400 transition-[height,opacity] duration-300"
-                            style={{
-                              height: pt.spent > 0 ? `${spentPct}%` : '4px',
-                              opacity: pt.spent > 0 ? 1 : 0.25,
-                            }}
-                          />
-                        </div>
-                        <span
-                          className={`text-[10px] font-display truncate max-w-full ${
-                            isSelected
-                              ? 'font-bold text-zinc-900 dark:text-white'
-                              : 'text-zinc-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {pt.shortLabel}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Badges Gallery */}
         <section aria-label="Insígnias e Conquistas" className="space-y-3">
@@ -655,7 +636,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <Award className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
               <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-display truncate">
-                Insígnias · {overview.unlockedCount}/{overview.totalBadges}
+                Conquistas · {overview.unlockedCount}/{overview.totalBadges}
               </h3>
             </div>
             <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 font-display tabular-nums shrink-0">
@@ -663,8 +644,8 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
             </span>
           </div>
 
-          <div className="rounded-2xl bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] p-4 space-y-3">
-            <div className="w-full h-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800/80 overflow-hidden">
+          <div className="rounded-[24px] liquid-glass-card p-4 space-y-3">
+            <div className="w-full h-1.5 rounded-full bg-zinc-900/[0.08] dark:bg-white/[0.06] overflow-hidden">
               <div
                 data-testid="profile-badges-progress"
                 className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
@@ -677,13 +658,13 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 dark:bg-[#09090c] rounded-full">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-900/[0.04] dark:bg-white/[0.025] rounded-full">
               <button
                 type="button"
                 onClick={() => setBadgeFilter('all')}
                 className={`py-1.5 px-2 text-[11px] font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                   badgeFilter === 'all'
-                    ? 'bg-white dark:bg-[#18181e] text-zinc-900 dark:text-white shadow-2xs'
+                    ? 'bg-white dark:bg-white/15 text-zinc-900 dark:text-white shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
                 }`}
               >
@@ -694,7 +675,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                 onClick={() => setBadgeFilter('unlocked')}
                 className={`py-1.5 px-2 text-[11px] font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                   badgeFilter === 'unlocked'
-                    ? 'bg-white dark:bg-[#18181e] text-zinc-900 dark:text-white shadow-2xs'
+                    ? 'bg-white dark:bg-white/15 text-zinc-900 dark:text-white shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
                 }`}
               >
@@ -705,7 +686,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                 onClick={() => setBadgeFilter('locked')}
                 className={`py-1.5 px-2 text-[11px] font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                   badgeFilter === 'locked'
-                    ? 'bg-white dark:bg-[#18181e] text-zinc-900 dark:text-zinc-200 shadow-2xs'
+                    ? 'bg-white dark:bg-white/15 text-zinc-900 dark:text-white shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
                 }`}
               >
@@ -715,15 +696,15 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
           </div>
 
           {filteredBadges.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#101013] border border-dashed border-zinc-200 dark:border-white/[0.08] p-6 text-center space-y-1.5">
+            <div className="rounded-[24px] liquid-glass-card border-dashed p-6 text-center space-y-1.5">
               <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 font-display">
                 {badgeFilter === 'unlocked'
-                  ? 'Nenhuma insígnia desbloqueada ainda'
-                  : 'Todas as insígnias já foram conquistadas!'}
+                  ? 'Nenhuma conquista desbloqueada ainda'
+                  : 'Todas as conquistas já foram liberadas!'}
               </p>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 {badgeFilter === 'unlocked'
-                  ? 'Registre suas entradas e gastos do mês para liberar conquistas.'
+                  ? 'Use seus Cofrinhos, Rotina e Agenda para liberar novas conquistas.'
                   : 'Você completou toda a galeria de conquistas do Pila.'}
               </p>
             </div>
@@ -736,6 +717,7 @@ const ProfileViewComponent: React.FC<ProfileViewProps> = ({
                     key={badgeDef.id}
                     badgeDef={badgeDef}
                     badgeState={badgeState}
+                    animationsEnabled={animationsEnabled}
                     onClick={() => setSelectedBadge(badgeDef)}
                   />
                 );

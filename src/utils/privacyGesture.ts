@@ -109,3 +109,26 @@ export function shouldCancelPendingHold(start: Point2D, current: Point2D): boole
   const dy = current.y - start.y;
   return Math.hypot(dx, dy) > HOLD_MOVE_CANCEL_THRESHOLD_PX;
 }
+
+export const SETTINGS_THEME_DRAG_TRIGGER_PX = 24;
+
+/**
+ * Returns true when user drags downward from Settings icon far enough to switch theme.
+ */
+export function shouldTriggerSettingsThemeDrag(
+  deltaX: number,
+  deltaY: number,
+  thresholdPx: number = SETTINGS_THEME_DRAG_TRIGGER_PX
+): boolean {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return false;
+  return deltaY >= thresholdPx && Math.abs(deltaX) <= Math.max(48, deltaY * 1.4);
+}
+
+/**
+ * Subtle downward pull visual offset on Settings icon while dragging down.
+ */
+export function computeSettingsGearPullOffset(deltaY: number): number {
+  if (!Number.isFinite(deltaY) || deltaY <= 0) return 0;
+  return Math.min(10, deltaY * 0.2);
+}
+

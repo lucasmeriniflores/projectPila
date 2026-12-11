@@ -4,6 +4,7 @@ import {
   formatBRL,
   parseBRL,
   getMonthKey,
+  resolveMonthPartsFromIsoDate,
   getPreviousMonth,
   getNextMonth,
   calculateMonthSummary,
@@ -24,6 +25,8 @@ import {
   detachRecurringTemplateFromMonths,
   countSavedMonths,
   shouldAutoApplyRecurringToMonth,
+  createDefaultSpendingCategories,
+  ensureDefaultSpendingCategoriesInMonth,
 } from './finance';
 import { MonthData, RecurringTemplate } from '../types/finance';
 import { resolveCategoryIconKey, AVAILABLE_ICON_KEYS } from '../components/CategoryIcon';
@@ -55,6 +58,16 @@ test('month navigation calculates next and previous correctly', () => {
   assert.deepEqual(getNextMonth(10, 2026), { month: 11, year: 2026 });
   assert.equal(getMonthKey(3, 2026), '2026-03');
   assert.equal(getMonthKey(11, 2026), '2026-11');
+  assert.deepEqual(resolveMonthPartsFromIsoDate('2026-12-09', 11, 2026), {
+    month: 12,
+    year: 2026,
+    key: '2026-12',
+  });
+  assert.deepEqual(resolveMonthPartsFromIsoDate('', 11, 2026), {
+    month: 11,
+    year: 2026,
+    key: '2026-11',
+  });
 });
 
 test('calculateMonthSummary calculates initial example exactly as requested', () => {
@@ -1103,3 +1116,97 @@ test('shouldAutoApplyRecurringToMonth blocks future and unvisited past months', 
   assert.equal(shouldAutoApplyRecurringToMonth(1, 2027, existing, refDate), false);
 });
 
+test('calculateMonthSummary and calculateCalendarDaysStats include directExpenses without requiring categories', () => {
+  const month: MonthData = {
+    month: 11,
+    year: 2026,
+    income: 3000,
+    categories: [],
+    directExpenses: [
+      { id: 'd1', amount: 35, description: 'Uber', date: '2026-11-10', createdAt: 1 },
+      { id: 'd2', amount: 150, description: 'Mercado', date: '2026-11-12', createdAt: 2, cardId: 'card-1', invoiceMonthKey: '2026-11' },
+    ],
+    updatedAt: '',
+  };
+
+  const summary = calculateMonthSummary(month);
+  assert.equal(summary.totalSpent, 185);
+  assert.equal(summary.directSpent, 185);
+  assert.equal(summary.cashSpent, 35);
+  assert.equal(summary.creditCardSpent, 150);
+  assert.equal(summary.totalRemaining, 2815);
+
+  const cal = calculateCalendarDaysStats(month);
+  assert.equal(cal.daysWithSpending, 2);
+  assert.equal(cal.totalSpent, 185);
+  assert.equal(cal.peakSpendingDay, 12);
+});
+
+test('applyInstallmentsAcrossMonths supports directExpenses and credit card invoiceMonthKey when baseCategory is null', () => {
+  const months: Record<string, MonthData> = {
+    '2026-11': {
+      month: 11,
+      year: 2026,
+      income: 4000,
+      categories: [],
+      directExpenses: [],
+      updatedAt: '',
+    },
+  };
+
+  const result = applyInstallmentsAcrossMonths(months, {
+    baseCategory: null,
+    enteredAmount: 300,
+    isTotalAmount: true,
+    installmentsCount: 3,
+    startDateStr: '2026-11-26',
+    description: 'Fone',
+    cardId: 'card-nu',
+    closingDay: 10,
+  });
+
+  const novExp = result['2026-11'].directExpenses?.[0];
+  assert.ok(novExp);
+  assert.equal(novExp.amount, 100);
+  assert.equal(novExp.cardId, 'card-nu');
+  // 26 > closingDay 10 -> rolls into 2026-12 invoice
+  assert.equal(novExp.invoiceMonthKey, '2026-12');
+  assert.equal(result['2026-12'].directExpenses?.[0].invoiceMonthKey, '2027-01');
+  assert.equal(result['2027-01'].directExpenses?.[0].invoiceMonthKey, '2027-02');
+});
+
+test('createDefaultSpendingCategories pre-creates Comida, Lazer and friends without spending limits', () => {
+  const defaults = createDefaultSpendingCategories(12345);
+  assert.ok(defaults.length >= 6);
+  assert.ok(defaults.some((c) => c.name === 'Comida'));
+  assert.ok(defaults.some((c) => c.name === 'Lazer'));
+  assert.ok(defaults.every((c) => c.budgeted === 0 && c.kind === 'budget'));
+});
+
+test('ensureDefaultSpendingCategoriesInMonth seeds empty spending months while keeping existing Cofrinhos', () => {
+  const monthWithGoalOnly: MonthData = {
+    month: 12,
+    year: 2026,
+    income: 0,
+    categories: [
+      {
+        id: 'goal-1',
+        name: 'Viagem',
+        budgeted: 500,
+        goalTarget: 3000,
+        kind: 'goal',
+        icon: 'plane',
+        expenses: [],
+      },
+    ],
+    updatedAt: '',
+  };
+
+  const first = ensureDefaultSpendingCategoriesInMonth(monthWithGoalOnly, 999);
+  assert.equal(first.changed, true);
+  assert.ok(first.monthData.categories.some((c) => c.id === 'goal-1' && c.kind === 'goal'));
+  assert.ok(first.monthData.categories.some((c) => c.name === 'Comida' && c.budgeted === 0));
+
+  const second = ensureDefaultSpendingCategoriesInMonth(first.monthData, 1000);
+  assert.equal(second.changed, false);
+});

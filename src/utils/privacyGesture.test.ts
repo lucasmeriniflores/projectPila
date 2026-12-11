@@ -6,6 +6,9 @@ import {
   computeWalletDragOffset,
   computeRadialDragOffset,
   shouldCancelPendingHold,
+  SETTINGS_THEME_DRAG_TRIGGER_PX,
+  shouldTriggerSettingsThemeDrag,
+  computeSettingsGearPullOffset,
 } from './privacyGesture';
 
 test('isPointerOverOrb detects pointer inside orb bounds and tolerance halo', () => {
@@ -57,4 +60,15 @@ test('computeRadialDragOffset handles directional movement and clamps radius', (
 test('shouldCancelPendingHold cancels only when movement exceeds threshold', () => {
   assert.equal(shouldCancelPendingHold({ x: 50, y: 800 }, { x: 55, y: 796 }), false);
   assert.equal(shouldCancelPendingHold({ x: 50, y: 800 }, { x: 50, y: 780 }), true);
+});
+
+test('shouldTriggerSettingsThemeDrag activates on downward drag and rejects horizontal/upward', () => {
+  assert.equal(shouldTriggerSettingsThemeDrag(0, SETTINGS_THEME_DRAG_TRIGGER_PX), true);
+  assert.equal(shouldTriggerSettingsThemeDrag(8, 36), true);
+  assert.equal(shouldTriggerSettingsThemeDrag(0, 10), false);
+  assert.equal(shouldTriggerSettingsThemeDrag(0, -30), false);
+  assert.equal(shouldTriggerSettingsThemeDrag(90, 26), false);
+  assert.equal(computeSettingsGearPullOffset(-10), 0);
+  assert.ok(computeSettingsGearPullOffset(20) > 0 && computeSettingsGearPullOffset(20) <= 10);
+  assert.equal(computeSettingsGearPullOffset(200), 10);
 });

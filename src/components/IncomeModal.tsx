@@ -278,7 +278,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
       }}
     >
       <div
-        className={`w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] p-5 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[90vh] overflow-y-auto no-scrollbar ${
+        className={`w-full max-w-md rounded-t-[28px] sm:rounded-[28px] liquid-glass-popover p-5 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[90vh] overflow-y-auto no-scrollbar ${
           isClosing ? 'animate-modal-sheet-out' : 'animate-modal-sheet'
         }`}
       >
@@ -309,12 +309,12 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
         </div>
 
         {error && (
-          <div className="mt-3 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
+          <div className="mt-3 px-3 py-2 rounded-2xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
             {error}
           </div>
         )}
         {successMsg && (
-          <div className="mt-3 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-1.5 animate-in fade-in duration-200">
+          <div className="mt-3 px-3 py-2 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-1.5 animate-in fade-in duration-200">
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{successMsg}</span>
           </div>
@@ -323,7 +323,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
         {/* Form */}
         <form onSubmit={handleAddEntrySubmit} className="mt-4 space-y-3.5">
           {isEditing && (
-            <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+            <div className="px-3 py-2 rounded-2xl bg-amber-50 dark:bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
               <span className="font-medium truncate">Editando entrada existente</span>
               <button
                 type="button"
@@ -371,7 +371,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
                     setError('');
                   }}
                   required
-                  className="w-full pl-10 pr-3.5 h-12 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-lg font-bold text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition font-display tabular-nums"
+                  className="w-full pl-10 pr-3.5 h-12 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-lg font-bold text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition font-display tabular-nums"
                 />
               </div>
               <div data-testid="income-pila-reaction" className="shrink-0 flex items-center justify-center">
@@ -410,7 +410,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
                 setError('');
               }}
               required
-              className="w-full px-3.5 h-10 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition"
+              className="w-full px-4 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition"
             />
 
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -466,7 +466,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
               type="date"
               value={entryDate}
               onChange={(e) => setEntryDate(e.target.value)}
-              className="w-full px-3.5 h-10 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition font-display"
+              className="w-full px-4 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-emerald-500 transition font-display"
             />
           </div>
 
@@ -500,7 +500,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
 
           <button
             type="submit"
-            className="w-full h-11 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 active:scale-98 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer font-display"
+            className="w-full h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white active:scale-98 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer font-display"
           >
             {isEditing ? (
               <>
@@ -544,10 +544,10 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
                         startInlineEdit(entry);
                       }
                     }}
-                    className={`py-2.5 px-1.5 -mx-1.5 rounded-lg flex items-center justify-between gap-2 transition cursor-pointer ${
+                    className={`py-2.5 px-2 -mx-2 rounded-2xl flex items-center justify-between gap-2 transition cursor-pointer ${
                       isBeingEdited
                         ? 'bg-amber-50/70 dark:bg-amber-950/20'
-                        : 'hover:bg-zinc-50/70 dark:hover:bg-white/[0.02]'
+                        : 'hover:bg-zinc-900/[0.03] dark:hover:bg-white/[0.03]'
                     }`}
                   >
                     <div className="min-w-0">
@@ -633,7 +633,7 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({
                     placeholder="0,00"
                     value={directIncomeStr}
                     onChange={(e) => setDirectIncomeStr(e.target.value)}
-                    className="w-full pl-9 pr-3 h-10 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-white font-display focus:outline-none focus:border-zinc-900 dark:focus:border-white tabular-nums"
+                    className="w-full pl-9 pr-3 h-10 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-xs text-zinc-900 dark:text-white font-display focus:outline-none focus:border-emerald-500 tabular-nums"
                   />
                 </div>
                 <button

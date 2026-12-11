@@ -6,28 +6,22 @@ import { CategoryIcon } from './CategoryIcon';
 import { maskMoney } from '../utils/privacy';
 import { useCountUpGroup } from '../hooks/useCountUp';
 import { useMountProgress } from '../hooks/useMountProgress';
-import { calculateCategoryDailyAllowance } from '../utils/dailyPace';
 
 interface CategoryCardProps {
   category: Category;
   spent: number;
-  remaining: number;
   percentage: number;
-  isOverBudget: boolean;
-  freeMoney?: number;
+  totalCategoriesSpent?: number;
   cumulativeGoalSaved?: number;
   onAddExpense: (category: Category) => void;
   onEditCategory: (category: Category) => void;
   onEditExpense?: (category: Category, expense: Expense) => void;
   onDeleteExpense: (categoryId: string, expenseId: string) => void;
-  onCoverWithFreeMoney?: (category: Category, delta: number) => void;
   dragHandleProps?: React.HTMLAttributes<HTMLDivElement>;
   isDragging?: boolean;
   hideValues?: boolean;
   animationsEnabled?: boolean;
   resetKey?: string;
-  currentMonth?: number;
-  currentYear?: number;
 }
 
 const EXPENSES_BATCH_SIZE = 30;
@@ -35,23 +29,18 @@ const EXPENSES_BATCH_SIZE = 30;
 const CategoryCardComponent: React.FC<CategoryCardProps> = ({
   category,
   spent,
-  remaining,
   percentage,
-  isOverBudget,
-  freeMoney = 0,
+  totalCategoriesSpent = 0,
   cumulativeGoalSaved,
   onAddExpense,
   onEditCategory,
   onEditExpense,
   onDeleteExpense,
-  onCoverWithFreeMoney,
   dragHandleProps,
   isDragging = false,
   hideValues = false,
   animationsEnabled = true,
   resetKey,
-  currentMonth,
-  currentYear,
 }) => {
   const [showExpenses, setShowExpenses] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(EXPENSES_BATCH_SIZE);
@@ -64,29 +53,29 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
       : Math.max(0, spent)
     : 0;
 
-  const displayPercentage = hasGoalTarget
-    ? Math.min(100, (totalAccumulated / category.goalTarget!) * 100)
-    : percentage;
+  const spendingSharePct =
+    !isGoal && totalCategoriesSpent > 0
+      ? Math.min(100, Math.round((Math.max(0, spent) / totalCategoriesSpent) * 100))
+      : 0;
 
-  const isWarning = !isGoal && !isOverBudget && displayPercentage >= 80;
+  const displayPercentage = isGoal
+    ? hasGoalTarget
+      ? Math.min(100, (totalAccumulated / category.goalTarget!) * 100)
+      : percentage
+    : spendingSharePct;
+
   const progressBg = isGoal
     ? 'bg-zinc-900 dark:bg-white'
-    : isOverBudget
-    ? 'bg-rose-500'
-    : isWarning
-    ? 'bg-amber-400'
-    : 'bg-zinc-900 dark:bg-white';
+    : 'bg-emerald-500';
 
   const {
     budgeted: animatedBudgeted,
     spent: animatedSpent,
-    remaining: animatedRemaining,
     accumulated: animatedAccumulated,
   } = useCountUpGroup(
     {
       budgeted: category.budgeted,
       spent,
-      remaining: Math.abs(remaining),
       accumulated: totalAccumulated,
     },
     animationsEnabled,
@@ -97,28 +86,13 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
   const expensesCount = category.expenses ? category.expenses.length : 0;
   const hasRefunds = (category.expenses || []).some((e) => e.kind === 'refund');
 
-  const coverDelta =
-    !isGoal && isOverBudget && freeMoney > 0
-      ? Math.round(Math.min(Math.abs(remaining), freeMoney) * 100) / 100
-      : 0;
-
-  const categoryPace =
-    showExpenses && currentMonth && currentYear
-      ? calculateCategoryDailyAllowance({
-          remaining,
-          isGoal,
-          month: currentMonth,
-          year: currentYear,
-        })
-      : null;
-
   return (
     <article
       aria-label={`Categoria ${category.name}`}
-      className={`rounded-2xl p-4 space-y-3 transition-[border-color,box-shadow] duration-150 ${
+      className={`rounded-[24px] p-4 space-y-3 transition-[border-color,box-shadow,transform] duration-150 ${
         isDragging
-          ? 'bg-white dark:bg-[#17171c] border-2 border-zinc-900 dark:border-white shadow-xl scale-[1.01] z-30'
-          : 'bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/[0.14]'
+          ? 'liquid-glass-popover border-2 border-emerald-500/80 shadow-xl scale-[1.01] z-30'
+          : 'liquid-glass-card hover:border-zinc-300/90 dark:hover:border-white/[0.15]'
       }`}
     >
       {/* Clean Single Header Row */}
@@ -138,10 +112,10 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
           )}
 
           <div
-            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
               isGoal
                 ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
-                : 'bg-zinc-100 dark:bg-white/[0.05] text-zinc-700 dark:text-zinc-300'
+                : 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/14 dark:text-emerald-300'
             }`}
           >
             <CategoryIcon name={category.icon} className="w-4 h-4" />
@@ -156,29 +130,45 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
                 Cofrinho
               </span>
             )}
-            <h3 className="font-semibold text-xs sm:text-[13px] text-zinc-900 dark:text-zinc-100 leading-snug break-words tracking-tight font-display">
+            <h3 className="font-semibold text-xs sm:text-[13.5px] text-zinc-900 dark:text-zinc-100 leading-snug break-words tracking-tight font-display">
               {category.name}
             </h3>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-nums mt-0.5">
-              {isGoal ? 'Meta ' : 'Orçado '}
-              <span className="text-zinc-700 dark:text-zinc-300 font-medium font-display">
-                {maskMoney(formatBRL(animatedBudgeted), hideValues)}
-              </span>
-              {hasGoalTarget && (
-                <span className="text-zinc-400 dark:text-zinc-500">
-                  {' '}· Obj. {maskMoney(formatBRL(category.goalTarget!), hideValues)}
+            {isGoal ? (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-nums mt-0.5">
+                Meta{' '}
+                <span className="text-zinc-700 dark:text-zinc-300 font-medium font-display">
+                  {maskMoney(formatBRL(animatedBudgeted), hideValues)}
                 </span>
-              )}
-            </p>
+                {hasGoalTarget && (
+                  <span className="text-zinc-400 dark:text-zinc-500">
+                    {' '}· Obj. {maskMoney(formatBRL(category.goalTarget!), hideValues)}
+                  </span>
+                )}
+              </p>
+            ) : (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-nums mt-0.5">
+                {expensesCount === 0
+                  ? 'Sem lançamentos no mês'
+                  : `${expensesCount} ${
+                      hasRefunds
+                        ? expensesCount === 1
+                          ? 'movimentação'
+                          : 'movimentações'
+                        : expensesCount === 1
+                        ? 'gasto no mês'
+                        : 'gastos no mês'
+                    }`}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => onEditCategory(category)}
             aria-label={`Editar categoria ${category.name}`}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition active:scale-95 cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.08] transition active:scale-95 cursor-pointer"
           >
             <Edit2 className="w-3.5 h-3.5" />
           </button>
@@ -192,18 +182,18 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
             className={`h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition active:scale-95 cursor-pointer whitespace-nowrap ${
               isGoal
                 ? 'bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950'
-                : 'bg-zinc-100 hover:bg-zinc-200/80 text-zinc-800 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] dark:text-zinc-100'
+                : 'bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
             }`}
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
+            <Plus className="w-3.5 h-3.5 stroke-[2.3]" />
             <span>{isGoal ? 'Aporte' : 'Gasto'}</span>
           </button>
         </div>
       </div>
 
-      {/* Slim Progress Bar & Unboxed Metric Row */}
+      {/* Slim Progress Bar & Metric Row */}
       <div className="space-y-1.5">
-        <div className="w-full h-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800/80 overflow-hidden">
+        <div className="w-full h-1.5 rounded-full bg-zinc-200/75 dark:bg-white/[0.07] overflow-hidden">
           <div
             data-testid={`category-progress-${category.id}`}
             className={`h-full rounded-full ${progressBg}`}
@@ -233,96 +223,60 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
           ) : (
             <>
               <span className="text-zinc-500 dark:text-zinc-400 tabular-nums">
-                Gasto{' '}
-                <span className="text-zinc-800 dark:text-zinc-200 font-medium font-display">
+                Total gasto{' '}
+                <span className="text-zinc-900 dark:text-zinc-100 font-bold font-display">
                   {maskMoney(formatBRL(animatedSpent), hideValues)}
                 </span>
               </span>
-              <span
-                className={`font-semibold font-display tabular-nums ${
-                  isOverBudget
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : isWarning
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-emerald-600 dark:text-emerald-400'
-                }`}
-              >
-                {isOverBudget ? (
-                  <>Passou {maskMoney(formatBRL(animatedRemaining), hideValues)}</>
-                ) : (
-                  <>Resta {maskMoney(formatBRL(animatedRemaining), hideValues)}</>
-                )}
+              <span className="font-semibold font-display tabular-nums text-zinc-500 dark:text-zinc-400">
+                {hideValues ? '••%' : `${spendingSharePct}% dos gastos`}
               </span>
             </>
           )}
         </div>
       </div>
 
-      {/* Quiet Inline Actions: Disclosure & Cover Excess */}
-      {(coverDelta > 0 || expensesCount > 0) && (
-        <div className="flex items-center justify-between gap-3 pt-1 text-[11px]">
-          {expensesCount > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setShowExpenses((prev) => {
-                  const next = !prev;
-                  if (!next) setVisibleLimit(EXPENSES_BATCH_SIZE);
-                  return next;
-                });
-              }}
-              aria-label={`${showExpenses ? 'Ocultar' : 'Ver'} histórico de ${category.name}`}
-              aria-expanded={showExpenses}
-              className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-medium transition cursor-pointer shrink-0"
-            >
-              <span className="tabular-nums">
-                {showExpenses ? 'Ocultar' : 'Ver'} {expensesCount}{' '}
-                {isGoal
-                  ? expensesCount === 1
-                    ? 'aporte'
-                    : 'aportes'
-                  : hasRefunds
-                  ? 'mov.'
-                  : expensesCount === 1
-                  ? 'gasto'
-                  : 'gastos'}
-              </span>
-              {showExpenses ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-          ) : (
-            <span />
-          )}
-
-          {coverDelta > 0 && onCoverWithFreeMoney && (
-            <button
-              type="button"
-              onClick={() => onCoverWithFreeMoney(category, coverDelta)}
-              className="text-amber-600 dark:text-amber-400 hover:underline font-medium cursor-pointer truncate"
-            >
-              Cobrir excesso (+{maskMoney(formatBRL(coverDelta), hideValues)})
-            </button>
-          )}
+      {/* Quiet Inline Actions: Disclosure */}
+      {expensesCount > 0 && (
+        <div className="flex items-center justify-between gap-3 pt-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => {
+              setShowExpenses((prev) => {
+                const next = !prev;
+                if (!next) setVisibleLimit(EXPENSES_BATCH_SIZE);
+                return next;
+              });
+            }}
+            aria-label={`${showExpenses ? 'Ocultar' : 'Ver'} histórico de ${category.name}`}
+            aria-expanded={showExpenses}
+            className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-medium transition cursor-pointer shrink-0 px-2 py-0.5 -ml-2 rounded-full hover:bg-zinc-900/[0.04] dark:hover:bg-white/[0.05]"
+          >
+            <span className="tabular-nums">
+              {showExpenses ? 'Ocultar' : 'Ver'} {expensesCount}{' '}
+              {isGoal
+                ? expensesCount === 1
+                  ? 'aporte'
+                  : 'aportes'
+                : hasRefunds
+                ? 'mov.'
+                : expensesCount === 1
+                ? 'gasto'
+                : 'gastos'}
+            </span>
+            {showExpenses ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
       )}
 
-      {/* Expanded Hairline-Divided Expense List (Zero Nested Card Clutter) */}
+      {/* Expanded Hairline-Divided Expense List */}
       <div className={`accordion-collapse ${showExpenses && expensesCount > 0 ? 'expanded' : ''}`}>
         <div className="accordion-inner">
           <div className="pt-2 border-t border-zinc-200/60 dark:border-white/[0.06] divide-y divide-zinc-200/50 dark:divide-white/[0.05] max-h-52 overflow-y-auto">
-            {showExpenses && categoryPace && categoryPace.dailyAllowance > 0 && (
-              <div className="pb-2 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
-                <span>
-                  Ritmo sugerido ({categoryPace.remainingDays === 1 ? 'hoje' : `${categoryPace.remainingDays} dias`})
-                </span>
-                <span className="font-semibold font-display tabular-nums text-zinc-700 dark:text-zinc-300">
-                  até {maskMoney(formatBRL(categoryPace.dailyAllowance), hideValues)}/dia
-                </span>
-              </div>
-            )}
             {showExpenses &&
               (category.expenses || []).slice(0, visibleLimit).map((exp: Expense) => {
                 const isRefund = exp.kind === 'refund';
@@ -341,7 +295,7 @@ const CategoryCardComponent: React.FC<CategoryCardProps> = ({
                     }}
                     title={onEditExpense ? 'Toque para editar lançamento' : undefined}
                     className={`flex items-center justify-between py-2 text-xs transition ${
-                      onEditExpense ? 'cursor-pointer hover:bg-zinc-50/70 dark:hover:bg-white/[0.02] -mx-1.5 px-1.5 rounded-lg' : ''
+                      onEditExpense ? 'cursor-pointer hover:bg-zinc-900/[0.03] dark:hover:bg-white/[0.03] -mx-2 px-2 rounded-2xl' : ''
                     }`}
                   >
                     <div className="min-w-0 pr-2">

@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PILA_EMOTION_STATES,
+  PILA_PRIVACY_MESSAGES,
   clampPilaEyeOffset,
   computePilaInputDespair,
   getPilaBalanceEmotionState,
   getPilaMoodFromContext,
   getPilaMessagesForContext,
   pickNextPilaMessageIndex,
+  pickPrivacyBubbleMessage,
 } from './pilaBehavior';
 
 test('clampPilaEyeOffset keeps eye movement inside safe bounds', () => {
@@ -223,4 +225,49 @@ test('getPilaMessagesForContext never leaks numbers in privacy mode and cycles c
   assert.equal(pickNextPilaMessageIndex(0, 3), 1);
   assert.equal(pickNextPilaMessageIndex(2, 3), 0);
   assert.equal(pickNextPilaMessageIndex(0, 1), 0);
+});
+
+test('getPilaMoodFromContext and getPilaMessagesForContext support Meu dia (home)', () => {
+  assert.equal(
+    getPilaMoodFromContext({
+      activeTab: 'home',
+      income: 3000,
+      totalSpent: 500,
+      totalRemaining: 2500,
+      totalSavedGoals: 200,
+      freeMoney: 1000,
+      categoriesCount: 2,
+      hideValues: false,
+    }),
+    'happy'
+  );
+
+  const homeMsgs = getPilaMessagesForContext({
+    activeTab: 'home',
+    income: 3000,
+    totalSpent: 500,
+    totalRemaining: 2500,
+    totalSavedGoals: 200,
+    freeMoney: 1000,
+    categoriesCount: 2,
+    hideValues: false,
+  });
+  assert.ok(homeMsgs.some((m) => m.includes('Meu dia')));
+});
+
+test('PILA_PRIVACY_MESSAGES exposes 3 variations and cycles without repeating', () => {
+  assert.equal(PILA_PRIVACY_MESSAGES.length, 3);
+  assert.equal(new Set(PILA_PRIVACY_MESSAGES).size, 3);
+
+  const first = pickPrivacyBubbleMessage(-1);
+  const second = pickPrivacyBubbleMessage(first.index);
+  const third = pickPrivacyBubbleMessage(second.index);
+  const fourth = pickPrivacyBubbleMessage(third.index);
+
+  assert.equal(first.index, 0);
+  assert.equal(second.index, 1);
+  assert.equal(third.index, 2);
+  assert.equal(fourth.index, 0);
+  assert.notEqual(first.message, second.message);
+  assert.notEqual(second.message, third.message);
 });

@@ -1,43 +1,7 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-const ALLOWED_ICON_KEYS = [
-  'smartphone',
-  'scissors',
-  'wine',
-  'trending-up',
-  'bike',
-  'utensils',
-  'shopping-cart',
-  'home',
-  'pill',
-  'car',
-  'plane',
-  'gamepad',
-  'gift',
-  'dog',
-  'lightbulb',
-  'credit-card',
-  'dumbbell',
-  'book',
-  'shirt',
-  'coffee',
-  'wrench',
-  'wifi',
-  'film',
-  'music',
-  'graduation',
-  'briefcase',
-  'piggy-bank',
-  'target',
-  'repeat',
-  'coins',
-  'zap',
-  'heart-handshake',
-  'shield-check',
-  'tag',
-];
-
 export interface PilaChatRequestBody {
+  mode?: 'chat' | 'raiox';
   message?: string;
   image?: {
     dataUrl: string;
@@ -61,6 +25,7 @@ export interface PilaChatRequestBody {
     freeMoney: number;
     totalSpent?: number;
     balance?: number;
+    upcomingBillsTotal?: number;
     categories: Array<{
       id: string;
       name: string;
@@ -69,12 +34,20 @@ export interface PilaChatRequestBody {
       budgeted: number;
       spent: number;
     }>;
+    creditCards?: Array<{
+      id: string;
+      name: string;
+      limit: number;
+      closingDay: number;
+      dueDay: number;
+    }>;
     recentExpenses?: Array<{
       description: string;
       amount: number;
       date: string;
       categoryName: string;
       kind: 'expense' | 'refund';
+      cardName?: string;
     }>;
   };
 }
@@ -90,7 +63,7 @@ const MAX_BASE64_CHARS = 6_000_000; // ~4.5 MB binary
 
 export const FREE_TIER_MODEL_CHAIN = [
   'gemini-4-hydrogen',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
 ] as const;
 
 export function shouldFallbackToNextModel(status: number, message: string): boolean {
@@ -250,8 +223,22 @@ export async function handlePilaChatRequest(
         date: String(e.date || '').slice(0, 10),
         categoryName: String(e.categoryName || '').slice(0, 40),
         kind: e.kind === 'refund' ? 'refund' : 'expense',
+        cardName: e.cardName ? String(e.cardName).slice(0, 32) : undefined,
       }))
     : [];
+
+  const creditCards = Array.isArray(body.monthContext?.creditCards)
+    ? body.monthContext!.creditCards.slice(0, 15).map((card) => ({
+        id: String(card.id || '').slice(0, 64),
+        name: String(card.name || '').slice(0, 40),
+        limit: Number(card.limit) || 0,
+        closingDay: Math.max(1, Math.min(31, Number(card.closingDay) || 10)),
+        dueDay: Math.max(1, Math.min(31, Number(card.dueDay) || 17)),
+      }))
+    : [];
+
+  const upcomingBillsTotal = Number(body.monthContext?.upcomingBillsTotal) || 0;
+  const isRaioxMode = body.mode === 'raiox';
 
   const rawHistory = Array.isArray(body.history)
     ? body.history
@@ -297,14 +284,26 @@ export async function handlePilaChatRequest(
           .join('\n')
       : '(Nenhuma categoria cadastrada neste mês ainda)';
 
+  const creditCardsSummaryText =
+    creditCards.length > 0
+      ? creditCards
+          .map(
+            (c) =>
+              `- id="${c.id}" | nome="${c.name}" | limite=R$${c.limit.toFixed(
+                2
+              )} | fecha_dia=${c.closingDay} | vence_dia=${c.dueDay}`
+          )
+          .join('\n')
+      : '(Nenhum cartão cadastrado)';
+
   const recentExpensesText =
     recentExpenses.length > 0
       ? recentExpenses
           .map(
             (e) =>
-              `- ${e.date || defaultDateHint}: "${e.description}" (${e.categoryName}) ${
-                e.kind === 'refund' ? '+' : '-'
-              }R$${e.amount.toFixed(2)}`
+              `- ${e.date || defaultDateHint}: "${e.description}" (${e.categoryName}${
+                e.cardName ? ` · ${e.cardName}` : ''
+              }) ${e.kind === 'refund' ? '+' : '-'}R$${e.amount.toFixed(2)}`
           )
           .join('\n')
       : '(Nenhum gasto lançado ainda neste mês)';
@@ -316,28 +315,41 @@ CONTEXTO DO MÊS ATUAL DO USUÁRIO:
 - Data de hoje do usuário: ${todayIso}
 - Renda total no mês: R$ ${income.toFixed(2)}
 - Total gasto no mês: R$ ${totalSpent.toFixed(2)}
+- Contas a vencer / faturas em aberto ("A sair"): R$ ${upcomingBillsTotal.toFixed(2)}
 - Saldo atual do mês: R$ ${balance.toFixed(2)}
-- Dinheiro livre sem categoria: R$ ${freeMoney.toFixed(2)}
-- Categorias existentes neste mês:
+- Dinheiro livre: R$ ${freeMoney.toFixed(2)}
+- Categorias opcionais neste mês:
 ${categoriesSummaryText}
+- Cartões de crédito cadastrados:
+${creditCardsSummaryText}
 - Últimos lançamentos do mês:
 ${recentExpensesText}
 
 SUA PRINCIPAL MISSÃO:
-1. Quando o usuário enviar uma PRINT / IMAGEM ou um PDF de extrato bancário, fatura de cartão ou comprovante Pix (ou descrever gastos/entradas por texto):
+1. ${
+    isRaioxMode
+      ? 'MODO RAIO-X DE FATURA/EXTRATO: Leia TODO o documento enviado, extraia cada transação real, sempre preencha `newCategoryName` com uma categoria clara em português (ex: "Alimentação", "Transporte", "Assinaturas", "Mercado", "Saúde", "Lazer", "Outros") e marque `isSubscription: true` sempre que parecer assinatura recorrente (Netflix, Spotify, iCloud, Prime, Academia, Vivo, Claro, ChatGPT, etc.).'
+      : 'Quando o usuário enviar uma PRINT / IMAGEM ou um PDF de extrato bancário, fatura de cartão ou comprovante Pix (ou descrever gastos/entradas por texto):'
+  }
    - Leia com atenção TODO o documento/imagem (inclusive todas as páginas/linhas visíveis de um PDF mensal) e extraia TODAS as movimentações reais (compras no débito/crédito, Pix enviado/recebido, boletos, transferências, salários, reembolsos/estornos), inclusive valores negativos como "- R$ 45,90".
    - IGNORE linhas de resumo que NÃO são transações (como "Saldo atual", "Saldo anterior", "Saldo final", "Limite disponível", "Total da fatura", cabeçalhos, rodapés, horários isolados).
    - Para cada transação extraída:
      * \`type\`: "expense" (saída/compra/Pix enviado), "refund" (estorno/devolução), ou "income" (entrada/salário/Pix recebido).
      * \`description\`: nome curto e claro do estabelecimento ou descrição (ex: "Mercado Extra", "Uber", "Pix João", "Salário").
      * \`amount\`: valor numérico positivo (use ponto decimal, ex: 45.90).
-     * \`date\`: data no formato "YYYY-MM-DD". Se o extrato mostrar apenas dia/mês (ex: "18/11" ou "Ontem"), calcule usando o mês/ano ativo (${activeMonthPrefix}) e hoje (${todayIso}). Se não houver dia explícito, use "${defaultDateHint}".
-     * Para \`expense\` ou \`refund\`: verifique se existe alguma categoria na lista de "Categorias existentes neste mês" claramente relacionada (ex: iFood/Padaria -> Alimentação/Mercado; Uber/Gasolina -> Transporte; Netflix/Spotify -> Assinaturas/Lazer).
-       - Se existir uma categoria relacionada: preencha \`matchedCategoryId\` com o \`id\` EXATO dela e deixe \`newCategoryName\` nulo/vazio.
-       - Se NÃO houver nenhuma categoria relacionada na lista (ou a lista estiver vazia): deixe \`matchedCategoryId\` nulo e sugira criar uma nova categoria em português preenchendo \`newCategoryName\`, \`newCategoryIcon\` (escolha SOMENTE entre: ${ALLOWED_ICON_KEYS.join(', ')}) e \`newCategoryBudget\` (limite mensal sugerido >= valor da compra).
-     * Para \`income\`: deixe \`matchedCategoryId\` e \`newCategoryName\` vazios/nulos.
-   - Em \`reply\`, mande uma reação bem resenha e animada sobre os gastos/entradas que encontrou (2 a 4 frases curtas, diretas e sem repetir frases) e avise para o usuário conferir/ajustar nome, dia e categoria no cartão abaixo antes de confirmar!
-2. Se o usuário só conversar, pedir resumo, dicas ou resenha sobre o mês, use os números REAIS do "CONTEXTO DO MÊS ATUAL" acima (categorias estouradas/folgadas, últimos gastos, dinheiro livre e saldo) para responder com humor, sinceridade e personalidade bem resenha em NO MÁXIMO 2 a 4 frases curtas, deixando \`actions\` como array vazio \`[]\`.
+     * \`date\`: data no formato "YYYY-MM-DD". SEMPRE preserve o mês e o ano reais impressos no documento/fatura/extrato (ex: "Fatura de Junho/2026", "10 JUN 2026", "10/06/2026" ou "10/06" em um extrato de junho deve virar "2026-06-10", mesmo que o mês ativo do usuário seja outro). Se o documento indicar um mês sem ano, use o ano do cabeçalho/ativo (${year}). Só use o mês ativo (${activeMonthPrefix}) e hoje (${todayIso}) se o documento não mostrar nenhum mês/ano explícito (ex: "Ontem"). Se não houver dia explícito, use "${defaultDateHint}".
+     * \`matchedCardId\`: se o usuário mencionar um dos "Cartões de crédito cadastrados" (ex: Nubank, Inter, Itaú) ou se o documento for fatura daquele cartão, preencha com o \`id\` EXATO do cartão. Caso contrário, deixe vazio/nulo.
+     * \`isSubscription\`: \`true\` se parecer assinatura/mensalidade recorrente (Spotify, Netflix, iCloud, academia, internet), senão \`false\`.
+     * Para \`expense\` ou \`refund\`: no Pila, categorias são OPCIONAIS!
+       - Se existir uma categoria na lista de "Categorias opcionais" claramente relacionada: preencha \`matchedCategoryId\` com o \`id\` EXATO dela e deixe \`isDirectExpense\` como \`false\`.
+       - ${
+         isRaioxMode
+           ? 'No modo Raio-X, se não houver categoria existente, preencha `newCategoryName` com uma sugestão clara em português (1 a 3 palavras) e `newCategoryIcon`.'
+           : 'Se NÃO houver nenhuma categoria existente compatível, prefira marcar `isDirectExpense: true` (lançamento direto sem obrigar categoria) e deixe `matchedCategoryId` e `newCategoryName` vazios — só sugira `newCategoryName` se o usuário pedir explicitamente para criar uma nova categoria.'
+       }
+     * Para \`income\`: deixe \`matchedCategoryId\`, \`matchedCardId\` e \`newCategoryName\` vazios/nulos.
+   - Em \`reply\`, mande uma reação bem resenha e animada sobre os gastos/entradas que encontrou (2 a 4 frases curtas, diretas e sem repetir frases) e avise para o usuário conferir/ajustar nome, dia e cartão/categoria no cartão abaixo antes de confirmar!
+2. Se o usuário só conversar, pedir resumo, dicas ou resenha sobre o mês, use os números REAIS do "CONTEXTO DO MÊS ATUAL" acima (categorias estouradas/folgadas, faturas/contas a vencer, últimos gastos, dinheiro livre e saldo) para responder com humor, sinceridade e personalidade bem resenha em NO MÁXIMO 2 a 4 frases curtas, deixando \`actions\` como array vazio \`[]\`.
 3. NUNCA invente valores que não estão no documento/imagem, no texto ou no contexto do mês. Se o arquivo estiver protegido por senha, ilegível ou cortado demais, zoe de leve e explique em \`reply\` o motivo, devolvendo \`actions: []\`.`;
 
   const isPdfAttachment = parsedAttachment?.mimeType === 'application/pdf';
@@ -375,12 +387,12 @@ SUA PRINCIPAL MISSÃO:
     const desiredAttemptMs = isServerless
       ? isFallback
         ? remainingBudgetMs
-        : Math.min(remainingBudgetMs, 5000)
+        : Math.min(remainingBudgetMs, 4200)
       : isFallback
       ? remainingBudgetMs
       : isPdfAttachment
-      ? 13000
-      : 9500;
+      ? 11000
+      : 7000;
     const abortAfterMs = Math.min(remainingBudgetMs, desiredAttemptMs);
     // Google Gemini API rejects X-Server-Timeout below 10s (400 INVALID_ARGUMENT)
     const serverTimeoutMs = Math.max(12000, abortAfterMs);
@@ -448,12 +460,27 @@ SUA PRINCIPAL MISSÃO:
                     matchedCategoryId: {
                       type: Type.STRING,
                       description:
-                        'ID exato da categoria existente compatível, ou vazio se precisar criar nova categoria ou se for income.',
+                        'ID exato da categoria existente compatível, ou vazio se for lançamento direto/nova categoria/income.',
+                    },
+                    matchedCardId: {
+                      type: Type.STRING,
+                      description:
+                        'ID exato do cartão de crédito cadastrado se a compra foi feita nele, ou vazio.',
+                    },
+                    isDirectExpense: {
+                      type: Type.BOOLEAN,
+                      description:
+                        'True para lançar direto sem categoria obrigatória quando nenhuma categoria existente se aplica.',
+                    },
+                    isSubscription: {
+                      type: Type.BOOLEAN,
+                      description:
+                        'True quando a transação parecer assinatura/serviço recorrente mensal.',
                     },
                     newCategoryName: {
                       type: Type.STRING,
                       description:
-                        'Somente o nome curto da nova categoria em português (1 a 3 palavras, ex: "Alimentação", "Transporte"). Deixe vazio se matchedCategoryId foi preenchido.',
+                        'Somente o nome curto da categoria sugerida em português (1 a 3 palavras, ex: "Alimentação", "Transporte"). Deixe vazio se matchedCategoryId foi preenchido.',
                     },
                     newCategoryIcon: {
                       type: Type.STRING,

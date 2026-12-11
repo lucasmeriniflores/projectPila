@@ -129,6 +129,15 @@ export function getPilaMoodFromContext(ctx: PilaContextInput): PilaMood {
   if (ctx.hideValues) return 'privacy';
   if (ctx.celebrateActive) return 'happy';
 
+  if (ctx.activeTab === 'home') {
+    if (ctx.freeMoney < 0) return PILA_EMOTION_STATES.concerned.mood;
+    if (ctx.totalRemaining < 0) return 'alert';
+    if (ctx.totalSavedGoals > 0 || getPilaBalanceEmotionState(ctx).emotion === 'happy') {
+      return PILA_EMOTION_STATES.happy.mood;
+    }
+    return 'curious';
+  }
+
   if (ctx.activeTab === 'budget') {
     if (ctx.freeMoney < 0) return PILA_EMOTION_STATES.concerned.mood;
     if (ctx.totalRemaining < 0) return 'alert';
@@ -282,16 +291,23 @@ export function getPilaMessagesForContext(ctx: PilaContextInput): string[] {
   if (ctx.hideValues) {
     return [
       'Modo privacidade ligado! Fechei os olhos para não espiar seus valores.',
-      'Tudo escondido por aqui. Segure a Carteira lá embaixo quando quiser revelar.',
+      'Tudo escondido por aqui. Toque no olhinho no menu quando quiser revelar.',
     ];
   }
 
   const messages: string[] = [];
 
-  if (ctx.activeTab === 'budget') {
+  if (ctx.activeTab === 'home') {
+    messages.push(
+      'Aqui em Meu dia você confere sua agenda, marca os hábitos de hoje e lança qualquer gasto em segundos.'
+    );
+    if (ctx.freeMoney > 0) {
+      messages.push(`Seu mês segue equilibrado, com ${formatBRL(ctx.freeMoney)} livres no orçamento.`);
+    }
+  } else if (ctx.activeTab === 'budget') {
     if (ctx.income <= 0 && ctx.categoriesCount === 0) {
       messages.push(
-        'Oi, eu sou o Pila! Cadastre sua renda do mês e crie sua primeira caixinha para começarmos.'
+        'Oi, eu sou o Pila! Cadastre sua renda ou lance direto pela barra de texto rápido.'
       );
     } else if (ctx.freeMoney < 0) {
       messages.push(
@@ -314,18 +330,24 @@ export function getPilaMessagesForContext(ctx: PilaContextInput): string[] {
     }
   } else if (ctx.activeTab === 'calendar') {
     messages.push(
-      'No calendário, gastos e aportes em cofrinho aparecem separados para nunca confundir você.'
+      'Na Agenda você acompanha seus compromissos e todas as movimentações do mês juntos.'
     );
-    messages.push('Dica rápida: segure o ícone do Calendário lá embaixo para voltar para hoje.');
+  } else if (ctx.activeTab === 'routine') {
+    messages.push(
+      'Pequenos hábitos diários constroem sua sequência e fortalecem suas metas financeiras.'
+    );
+  } else if (ctx.activeTab === 'goals') {
+    messages.push(
+      'Seus cofrinhos e metas ficam lado a lado para você ver cada avanço no Pila!'
+    );
   } else if (ctx.activeTab === 'profile') {
     messages.push('Seu banner do perfil evolui conforme você sobe de nível e desbloqueia conquistas!');
     messages.push('Acompanhe suas conquistas e veja seu banner evoluir a cada nível!');
   } else if (ctx.activeTab === 'settings') {
     messages.push('Aqui você controla temas, backup e seus lançamentos fixos mensais.');
-    messages.push('Segure a engrenagem lá embaixo para alternar Claro e Escuro na hora.');
   }
 
-  messages.push('Dica: segure o botão + lá embaixo para lançar uma Entrada ou Categoria rápido.');
+  messages.push('Dica: segure o botão + no Financeiro para lançar uma Entrada ou Limite rápido.');
   messages.push('Tô sempre de olho no seu mês! Toque em mim sempre que quiser dar uma volta.');
 
   return messages;
@@ -338,3 +360,27 @@ export function pickNextPilaMessageIndex(currentIndex: number, total: number): n
   if (total <= 1) return 0;
   return (Math.max(0, currentIndex) + 1) % total;
 }
+
+export const PILA_PRIVACY_MESSAGES: readonly string[] = [
+  'Xiu! Fechei o olho e tranquei seus valores no cofre.',
+  'Modo ninja ativado: não tô vendo nenhum centavo seu!',
+  'Olhos bem fechados! Seus pilas estão no sigilo total.',
+];
+
+/**
+ * Picks the next funny privacy bubble message in sequence without repeating consecutively.
+ */
+export function pickPrivacyBubbleMessage(lastIndex: number): {
+  index: number;
+  message: string;
+} {
+  const nextIdx =
+    lastIndex < 0
+      ? 0
+      : (lastIndex + 1) % PILA_PRIVACY_MESSAGES.length;
+  return {
+    index: nextIdx,
+    message: PILA_PRIVACY_MESSAGES[nextIdx],
+  };
+}
+

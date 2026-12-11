@@ -5,6 +5,7 @@ import {
   interpolateCurrencyValue,
   clampProgressPercent,
   interpolateCurrencyGroup,
+  computeCofrinhoRingProgress,
 } from './animationMath';
 
 test('easeOutCubic clamps inputs and reaches endpoints accurately', () => {
@@ -41,4 +42,23 @@ test('interpolateCurrencyGroup interpolates all keys cleanly with one eased step
   assert.ok(mid.income > 1600 && mid.income < 2000);
   assert.ok(mid.spent > 250 && mid.spent < 300);
   assert.equal(mid.unchanged, 50);
+});
+
+test('computeCofrinhoRingProgress compares total saved against defined targets', () => {
+  const single = computeCofrinhoRingProgress([
+    { accumulated: 520, target: 5000, monthlyReserve: 122, monthlySaved: 520 },
+  ]);
+  assert.equal(single.savedAmount, 520);
+  assert.equal(single.targetAmount, 5000);
+  assert.equal(single.percent, 10);
+  assert.equal(single.mode, 'goalTarget');
+
+  const monthlyFallback = computeCofrinhoRingProgress([
+    { accumulated: 200, target: 0, monthlyReserve: 400, monthlySaved: 200 },
+  ]);
+  assert.equal(monthlyFallback.percent, 50);
+  assert.equal(monthlyFallback.mode, 'monthlyReserve');
+
+  const overGoal = computeCofrinhoRingProgress([{ accumulated: 6500, target: 5000 }]);
+  assert.equal(overGoal.percent, 100);
 });

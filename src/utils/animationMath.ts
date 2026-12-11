@@ -56,3 +56,62 @@ export function interpolateCurrencyGroup<T extends Record<string, number>>(
 
   return result as T;
 }
+
+export interface CofrinhoProgressItemInput {
+  accumulated: number;
+  target: number;
+  monthlyReserve?: number;
+  monthlySaved?: number;
+}
+
+export interface CofrinhoRingProgressResult {
+  savedAmount: number;
+  targetAmount: number;
+  percent: number;
+  mode: 'goalTarget' | 'monthlyReserve' | 'none';
+}
+
+/**
+ * Computes overall Cofrinhos progress comparing total saved vs total defined targets
+ * (falling back to monthly reserve targets if no final goal target was defined).
+ */
+export function computeCofrinhoRingProgress(
+  items: CofrinhoProgressItemInput[]
+): CofrinhoRingProgressResult {
+  const totalSaved = items.reduce((sum, item) => sum + Math.max(0, item.accumulated || 0), 0);
+  const totalTarget = items.reduce((sum, item) => sum + Math.max(0, item.target || 0), 0);
+
+  if (totalTarget > 0) {
+    return {
+      savedAmount: totalSaved,
+      targetAmount: totalTarget,
+      percent: clampProgressPercent(Math.round((totalSaved / totalTarget) * 100)),
+      mode: 'goalTarget',
+    };
+  }
+
+  const totalMonthlyReserve = items.reduce(
+    (sum, item) => sum + Math.max(0, item.monthlyReserve || 0),
+    0
+  );
+  if (totalMonthlyReserve > 0) {
+    const totalMonthlySaved = items.reduce(
+      (sum, item) => sum + Math.max(0, item.monthlySaved || 0),
+      0
+    );
+    return {
+      savedAmount: totalMonthlySaved,
+      targetAmount: totalMonthlyReserve,
+      percent: clampProgressPercent(Math.round((totalMonthlySaved / totalMonthlyReserve) * 100)),
+      mode: 'monthlyReserve',
+    };
+  }
+
+  return {
+    savedAmount: totalSaved,
+    targetAmount: 0,
+    percent: 0,
+    mode: 'none',
+  };
+}
+

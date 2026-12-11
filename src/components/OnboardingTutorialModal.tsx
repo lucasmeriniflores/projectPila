@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { PilaMascot } from './PilaMascot';
 import { ActiveTab } from './BottomNav';
+import { FinanceSubTab } from './FinanceSubTabs';
 import { PilaMood } from '../utils/pilaBehavior';
 import { computeTourSpotlightAndCard, TourLayoutResult, TourPlacement } from '../utils/tourLayout';
 
@@ -11,7 +12,9 @@ interface OnboardingTutorialModalProps {
   onClose: () => void;
   onComplete: () => void;
   activeTab: ActiveTab;
+  financeSubTab?: FinanceSubTab;
   onNavigateTab: (tab: ActiveTab) => void;
+  onNavigateFinanceSubTab?: (sub: FinanceSubTab) => void;
   animationsEnabled?: boolean;
 }
 
@@ -19,6 +22,7 @@ interface TourStep {
   id: string;
   targetId: string;
   tab: ActiveTab;
+  financeSubTab?: FinanceSubTab;
   tag: string;
   title: string;
   description: string;
@@ -32,11 +36,11 @@ const TOUR_STEPS: TourStep[] = [
   {
     id: 'header-pila',
     targetId: 'header-pila',
-    tab: 'budget',
+    tab: 'home',
     tag: 'OI, EU SOU O PILA!',
     title: 'Seu parceiro no controle do mês',
     description:
-      'Eu fico aqui no topo acompanhando seu mês no seu celular. Clique no meu ícone lá em cima sempre que quiser abrir ou voltar do Chat IA do Pila!',
+      'Eu fico aqui no topo acompanhando seu dia e suas finanças. Toque em mim para voltar ao Meu Dia ou segure para esconder os valores!',
     mood: 'happy',
     lookTarget: { x: 0, y: -2.2 },
     preferredPlacement: 'below',
@@ -46,6 +50,7 @@ const TOUR_STEPS: TourStep[] = [
     id: 'summary-income',
     targetId: 'summary-income',
     tab: 'budget',
+    financeSubTab: 'overview',
     tag: 'RENDA & SALDO',
     title: 'Anote o dinheiro que entra',
     description:
@@ -58,10 +63,11 @@ const TOUR_STEPS: TourStep[] = [
     id: 'summary-planning',
     targetId: 'summary-planning',
     tab: 'budget',
+    financeSubTab: 'overview',
     tag: 'PLANEJAMENTO',
     title: 'Veja quanto ainda está livre',
     description:
-      'Essa barra mostra quanto da sua renda já foi reservado nas caixinhas e quanto ainda sobrou livre para distribuir no mês.',
+      'Essa barra mostra quanto da sua renda já foi gasto, o que vence em breve e quanto ainda sobrou livre no mês.',
     mood: 'curious',
     lookTarget: { x: 0, y: -2.0 },
     preferredPlacement: 'below',
@@ -70,10 +76,23 @@ const TOUR_STEPS: TourStep[] = [
     id: 'categories-section',
     targetId: 'categories-section',
     tab: 'budget',
-    tag: 'CAIXINHAS',
-    title: 'Separe seus gastos com limites',
+    financeSubTab: 'limits',
+    tag: 'CATEGORIAS',
+    title: 'Organize seus gastos por área',
     description:
-      'Crie caixinhas como Mercado, Contas ou Lazer e defina um limite para cada uma. As cores avisam antes de estourar o orçamento.',
+      'Suas categorias já vêm prontas — como Comida, Mercado e Lazer — para acompanhar quanto saiu em cada área, sem limites nem travas.',
+    mood: 'happy',
+    lookTarget: { x: 0, y: -1.8 },
+    preferredPlacement: 'below',
+  },
+  {
+    id: 'cofrinhos-hero',
+    targetId: 'cofrinhos-hero',
+    tab: 'goals',
+    tag: 'COFRINHOS',
+    title: 'Guarde com objetivo visual',
+    description:
+      'Crie cofrinhos com meta mensal e acompanhe o Pila encher o anel até conquistar cada reserva ou sonho.',
     mood: 'happy',
     lookTarget: { x: 0, y: -1.8 },
     preferredPlacement: 'below',
@@ -85,7 +104,7 @@ const TOUR_STEPS: TourStep[] = [
     tag: 'CALENDÁRIO',
     title: 'Acompanhe cada dia do mês',
     description:
-      'Aqui você vê quando entrou dinheiro (verde), foi guardado no cofrinho (ciano) ou saiu gasto (vermelho). Toque em qualquer dia para detalhar.',
+      'Aqui você vê quando entrou dinheiro (verde), compromissos, reservas (ciano) ou gastos (vermelho). Toque em qualquer dia para detalhar.',
     mood: 'curious',
     lookTarget: { x: 0, y: -2.0 },
     preferredPlacement: 'below',
@@ -106,10 +125,11 @@ const TOUR_STEPS: TourStep[] = [
     id: 'bottom-nav-bar',
     targetId: 'bottom-nav-bar',
     tab: 'budget',
+    financeSubTab: 'overview',
     tag: 'ATALHOS RÁPIDOS',
-    title: 'Segure os botões para atalhos',
+    title: 'Navegação limpa onde você precisa',
     description:
-      'Toque no "+" para lançar gastos, ou segure o dedo para abrir atalhos: Carteira oculta valores, Calendário vai para Hoje e Configurações alterna o tema.',
+      'Use a barra inferior para navegar entre Meu Dia, Agenda, Hábito, Financeiro e Metas. Segure Financeiro para abrir Resumo, Cartões, Contas, Categorias e Raio-X!',
     mood: 'happy',
     lookTarget: { x: 0, y: 2.2 },
     preferredPlacement: 'above',
@@ -122,7 +142,9 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
   onClose,
   onComplete,
   activeTab,
+  financeSubTab,
   onNavigateTab,
+  onNavigateFinanceSubTab,
   animationsEnabled = true,
 }) => {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -134,6 +156,8 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
   const scrolledStepRef = useRef<string | null>(null);
   const activeTabRef = useRef<ActiveTab>(activeTab);
   activeTabRef.current = activeTab;
+  const financeSubTabRef = useRef<FinanceSubTab | undefined>(financeSubTab);
+  financeSubTabRef.current = financeSubTab;
 
   const currentStep = TOUR_STEPS[currentStepIndex] || TOUR_STEPS[0];
   const isFirstStep = currentStepIndex === 0;
@@ -150,13 +174,21 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
     }
   }, [isOpen]);
 
-  // Switch app tab automatically to match the active tour step
+  // Switch app tab & finance sub-tab automatically to match the active tour step
   useEffect(() => {
     if (!isOpen) return;
     if (activeTabRef.current !== currentStep.tab) {
       onNavigateTab(currentStep.tab);
     }
-  }, [isOpen, currentStep.tab, onNavigateTab]);
+    if (
+      currentStep.tab === 'budget' &&
+      currentStep.financeSubTab &&
+      onNavigateFinanceSubTab &&
+      financeSubTabRef.current !== currentStep.financeSubTab
+    ) {
+      onNavigateFinanceSubTab(currentStep.financeSubTab);
+    }
+  }, [isOpen, currentStep.tab, currentStep.financeSubTab, onNavigateTab, onNavigateFinanceSubTab]);
 
   // Keep accurate height of the floating speech card for collision-free placement
   useLayoutEffect(() => {
@@ -279,11 +311,11 @@ export const OnboardingTutorialModal: React.FC<OnboardingTutorialModalProps> = (
       window.removeEventListener('resize', scheduleMeasure);
       window.removeEventListener('scroll', scheduleMeasure);
     };
-  }, [isOpen, currentStep.id, currentStep.targetId, currentStep.isFixedTarget, activeTab, measureTarget]);
+  }, [isOpen, currentStep.id, currentStep.targetId, currentStep.isFixedTarget, activeTab, financeSubTab, measureTarget]);
 
   const finishTour = useCallback(() => {
-    if (activeTabRef.current !== 'budget') {
-      onNavigateTab('budget');
+    if (activeTabRef.current !== 'home') {
+      onNavigateTab('home');
     }
     onComplete();
     onClose();

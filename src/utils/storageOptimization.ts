@@ -19,6 +19,7 @@ export function isMonthNonEmpty(month: MonthData | undefined | null): boolean {
   if ((Number(month.income) || 0) > 0) return true;
   if (Array.isArray(month.incomes) && month.incomes.length > 0) return true;
   if (Array.isArray(month.categories) && month.categories.length > 0) return true;
+  if (Array.isArray(month.directExpenses) && month.directExpenses.length > 0) return true;
   if (Array.isArray(month.appliedRecurringIds) && month.appliedRecurringIds.length > 0) return true;
   return false;
 }
@@ -33,6 +34,9 @@ function compactExpense(exp: Expense): Expense {
   const trimmedDesc = typeof exp.description === 'string' ? exp.description.trim() : '';
   if (trimmedDesc) clean.description = trimmedDesc;
   if (exp.kind === 'refund') clean.kind = 'refund';
+  if (exp.categoryId) clean.categoryId = exp.categoryId;
+  if (exp.cardId) clean.cardId = exp.cardId;
+  if (exp.invoiceMonthKey) clean.invoiceMonthKey = exp.invoiceMonthKey;
   if (exp.installmentGroupId) clean.installmentGroupId = exp.installmentGroupId;
   if (exp.installmentIndex !== undefined) clean.installmentIndex = exp.installmentIndex;
   if (exp.installmentTotal !== undefined) clean.installmentTotal = exp.installmentTotal;
@@ -79,6 +83,9 @@ function compactMonth(month: MonthData): MonthData {
       };
       return nextInc;
     });
+  }
+  if (Array.isArray(month.directExpenses) && month.directExpenses.length > 0) {
+    clean.directExpenses = month.directExpenses.map(compactExpense);
   }
   if (Array.isArray(month.appliedRecurringIds) && month.appliedRecurringIds.length > 0) {
     clean.appliedRecurringIds = month.appliedRecurringIds;
@@ -137,6 +144,21 @@ export function compactAppDataForStorage(
   if (Array.isArray(data.recurringTemplates) && data.recurringTemplates.length > 0) {
     nextData.recurringTemplates = data.recurringTemplates;
   }
+  if (Array.isArray(data.creditCards) && data.creditCards.length > 0) {
+    nextData.creditCards = data.creditCards;
+  }
+  if (data.paidInvoices && Object.keys(data.paidInvoices).length > 0) {
+    nextData.paidInvoices = data.paidInvoices;
+  }
+  if (Array.isArray(data.habits) && data.habits.length > 0) {
+    nextData.habits = data.habits;
+  }
+  if (Array.isArray(data.appointments) && data.appointments.length > 0) {
+    nextData.appointments = data.appointments;
+  }
+  if (Array.isArray(data.goals) && data.goals.length > 0) {
+    nextData.goals = data.goals;
+  }
 
   const nextProfile = compactProfileMirror(data.profile, stripAvatar);
   if (nextProfile) {
@@ -147,7 +169,7 @@ export function compactAppDataForStorage(
 }
 
 /**
- * Ensures hydrated AppData always has safe arrays (`incomes`, `categories`, `expenses`)
+ * Ensures hydrated AppData always has safe arrays (`incomes`, `categories`, `expenses`, `directExpenses`)
  * even when loaded from compacted JSON.
  */
 export function hydrateAppDataFromStorage(raw: AppData): AppData {
@@ -158,6 +180,7 @@ export function hydrateAppDataFromStorage(raw: AppData): AppData {
       ...m,
       income: Number(m.income) || 0,
       incomes: Array.isArray(m.incomes) ? m.incomes : [],
+      directExpenses: Array.isArray(m.directExpenses) ? m.directExpenses : [],
       categories: Array.isArray(m.categories)
         ? m.categories.map((cat) => ({
             ...cat,
@@ -177,6 +200,15 @@ export function hydrateAppDataFromStorage(raw: AppData): AppData {
     ...(Array.isArray(raw.recurringTemplates)
       ? { recurringTemplates: raw.recurringTemplates }
       : {}),
+    ...(Array.isArray(raw.creditCards)
+      ? { creditCards: raw.creditCards }
+      : {}),
+    ...(raw.paidInvoices && typeof raw.paidInvoices === 'object'
+      ? { paidInvoices: raw.paidInvoices }
+      : {}),
+    ...(Array.isArray(raw.habits) ? { habits: raw.habits } : {}),
+    ...(Array.isArray(raw.appointments) ? { appointments: raw.appointments } : {}),
+    ...(Array.isArray(raw.goals) ? { goals: raw.goals } : {}),
     ...(raw.profile ? { profile: raw.profile } : {}),
   };
 }

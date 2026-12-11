@@ -1,6 +1,7 @@
 import {
   AppData,
   Category,
+  CreditCard,
   Expense,
   ExpenseKind,
   IncomeEntry,
@@ -8,6 +9,7 @@ import {
   MonthSummary,
   RecurringTemplate,
 } from '../types/finance';
+import { computeInvoiceMonthKey } from './creditCards';
 import {
   compactAppDataForStorage,
   hydrateAppDataFromStorage,
@@ -18,6 +20,21 @@ import {
 
 export const STORAGE_KEY = 'sempila_app_data_v1';
 export const LEGACY_STORAGE_KEY = 'minhas_financas_app_data_v1';
+export const DEFAULT_CATEGORIES_SEEDED_KEY = 'sempila_default_cats_seeded_v1';
+
+export const DEFAULT_SPENDING_CATEGORIES: ReadonlyArray<{
+  name: string;
+  icon: string;
+  color: string;
+}> = [
+  { name: 'Comida', icon: 'utensils', color: '#10b981' },
+  { name: 'Mercado', icon: 'shopping-cart', color: '#3b82f6' },
+  { name: 'Transporte', icon: 'car', color: '#06b6d4' },
+  { name: 'Lazer', icon: 'wine', color: '#8b5cf6' },
+  { name: 'Moradia', icon: 'home', color: '#f59e0b' },
+  { name: 'Saúde', icon: 'pill', color: '#ef4444' },
+  { name: 'Outros', icon: 'tag', color: '#71717a' },
+];
 
 export const MONTH_NAMES = [
   'Janeiro',
@@ -118,6 +135,30 @@ export function getMonthKey(month: number, year: number): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
+/**
+ * Extracts { month, year, key } from an ISO date ("YYYY-MM-DD"), falling back cleanly if invalid.
+ */
+export function resolveMonthPartsFromIsoDate(
+  rawDate: string | undefined,
+  fallbackMonth: number,
+  fallbackYear: number
+): { month: number; year: number; key: string } {
+  const clean = (rawDate || '').split('T')[0].trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (match) {
+    const year = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    if (year >= 1970 && year <= 2200 && month >= 1 && month <= 12) {
+      return { month, year, key: getMonthKey(month, year) };
+    }
+  }
+  return {
+    month: fallbackMonth,
+    year: fallbackYear,
+    key: getMonthKey(fallbackMonth, fallbackYear),
+  };
+}
+
 export function parseMonthKey(key: string): { month: number; year: number } {
   const [yearStr, monthStr] = key.split('-');
   return {
@@ -164,15 +205,37 @@ export function calculateMonthSummary(monthData: MonthData): MonthSummary {
 
   let totalBudgeted = 0;
   let totalSpent = 0;
+  let cashSpent = 0;
+  let directSpent = 0;
+  let creditCardSpent = 0;
   let totalSavedGoals = 0;
 
-  const categoriesSummary = monthData.categories.map((cat) => {
+  for (const exp of monthData.directExpenses || []) {
+    const signed = getExpenseSignedAmount(exp);
+    directSpent += signed;
+    totalSpent += signed;
+    if (exp.cardId) {
+      creditCardSpent += signed;
+    } else {
+      cashSpent += signed;
+    }
+  }
+
+  const categoriesSummary = (monthData.categories || []).map((cat) => {
     const isGoal = cat.kind === 'goal';
     const budgeted = Number(cat.budgeted) || 0;
-    const spent = (cat.expenses || []).reduce(
-      (acc, exp) => acc + getExpenseSignedAmount(exp),
-      0
-    );
+    let spent = 0;
+    for (const exp of cat.expenses || []) {
+      const signed = getExpenseSignedAmount(exp);
+      spent += signed;
+      if (!isGoal) {
+        if (exp.cardId) {
+          creditCardSpent += signed;
+        } else {
+          cashSpent += signed;
+        }
+      }
+    }
     const remaining = budgeted - spent;
     const rawPercentage = budgeted > 0 ? (spent / budgeted) * 100 : spent > 0 ? 100 : 0;
     const isOverBudget = isGoal ? false : spent > budgeted;
@@ -201,6 +264,9 @@ export function calculateMonthSummary(monthData: MonthData): MonthSummary {
     totalBudgeted,
     freeMoney,
     totalSpent,
+    cashSpent,
+    directSpent,
+    creditCardSpent,
     totalSavedGoals,
     totalRemaining,
     categoriesSummary,
@@ -267,7 +333,46 @@ export function createEmptyMonthData(month: number, year: number, income: number
     income,
     incomes: [],
     categories: [],
+    directExpenses: [],
     updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Pre-creates ready-to-use default spending categories without fixed limits (budgeted: 0)
+ */
+export function createDefaultSpendingCategories(seedTs: number = Date.now()): Category[] {
+  return DEFAULT_SPENDING_CATEGORIES.map((preset, idx) => ({
+    id: `cat-def-${idx}-${seedTs}`,
+    name: preset.name,
+    budgeted: 0,
+    icon: preset.icon,
+    color: preset.color,
+    kind: 'budget',
+    expenses: [],
+  }));
+}
+
+/**
+ * Ensures a MonthData has default spending categories if it has none yet (preserving any Cofrinho/goal categories)
+ */
+export function ensureDefaultSpendingCategoriesInMonth(
+  monthData: MonthData,
+  seedTs: number = Date.now()
+): { monthData: MonthData; changed: boolean } {
+  const existingCats = monthData.categories || [];
+  const hasSpendingCategories = existingCats.some((c) => c.kind !== 'goal');
+  if (hasSpendingCategories) {
+    return { monthData, changed: false };
+  }
+  const defaults = createDefaultSpendingCategories(seedTs);
+  return {
+    changed: true,
+    monthData: {
+      ...monthData,
+      categories: [...defaults, ...existingCats],
+      updatedAt: new Date().toISOString(),
+    },
   };
 }
 
@@ -324,8 +429,11 @@ export function loadAppData(): AppData {
     const currentKey = getMonthKey(currentMonth, currentYear);
 
     if (!raw) {
-      // First time user: initialize clean with 0 income and 0 categories
-      const cleanMonth = createEmptyMonthData(currentMonth, currentYear, 0);
+      // First time user: initialize clean with 0 income and default pre-created categories (no limits)
+      const cleanMonth: MonthData = {
+        ...createEmptyMonthData(currentMonth, currentYear, 0),
+        categories: createDefaultSpendingCategories(),
+      };
       const initialAppData: AppData = {
         version: 2,
         months: {
@@ -333,14 +441,18 @@ export function loadAppData(): AppData {
         },
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(initialAppData));
+      localStorage.setItem(DEFAULT_CATEGORIES_SEEDED_KEY, 'true');
       return initialAppData;
     }
 
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && parsed.months) {
-      // If data is from old version 1 or contains legacy demo categories, reset to clean state
+      // If data is from old version 1, reset to clean state with default categories
       if (!parsed.version || parsed.version < 2) {
-        const cleanMonth = createEmptyMonthData(currentMonth, currentYear, 0);
+        const cleanMonth: MonthData = {
+          ...createEmptyMonthData(currentMonth, currentYear, 0),
+          categories: createDefaultSpendingCategories(),
+        };
         const resetAppData: AppData = {
           version: 2,
           months: {
@@ -348,9 +460,28 @@ export function loadAppData(): AppData {
           },
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(resetAppData));
+        localStorage.setItem(DEFAULT_CATEGORIES_SEEDED_KEY, 'true');
         return resetAppData;
       }
-      return hydrateAppDataFromStorage(parsed as AppData);
+      const hydrated = hydrateAppDataFromStorage(parsed as AppData);
+      if (localStorage.getItem(DEFAULT_CATEGORIES_SEEDED_KEY) !== 'true') {
+        const baseMonth =
+          hydrated.months[currentKey] || createEmptyMonthData(currentMonth, currentYear, 0);
+        const seeded = ensureDefaultSpendingCategoriesInMonth(baseMonth);
+        localStorage.setItem(DEFAULT_CATEGORIES_SEEDED_KEY, 'true');
+        if (seeded.changed) {
+          const updated: AppData = {
+            ...hydrated,
+            months: {
+              ...hydrated.months,
+              [currentKey]: seeded.monthData,
+            },
+          };
+          saveAppData(updated);
+          return updated;
+        }
+      }
+      return hydrated;
     }
   } catch (err) {
     console.error('Failed to parse localStorage data:', err);
@@ -361,7 +492,10 @@ export function loadAppData(): AppData {
   return {
     version: 2,
     months: {
-      [currentKey]: createEmptyMonthData(now.getMonth() + 1, now.getFullYear(), 0),
+      [currentKey]: {
+        ...createEmptyMonthData(now.getMonth() + 1, now.getFullYear(), 0),
+        categories: createDefaultSpendingCategories(),
+      },
     },
   };
 }
@@ -467,6 +601,12 @@ export function validateAndParseImportJSON(jsonText: string): {
       ...(Array.isArray(parsed.recurringTemplates)
         ? { recurringTemplates: parsed.recurringTemplates }
         : {}),
+      ...(Array.isArray(parsed.creditCards)
+        ? { creditCards: parsed.creditCards }
+        : {}),
+      ...(parsed.paidInvoices && typeof parsed.paidInvoices === 'object'
+        ? { paidInvoices: parsed.paidInvoices }
+        : {}),
       profile: parsed.profile,
     });
 
@@ -550,6 +690,17 @@ export function calculateCalendarDaysStats(monthData: MonthData): CalendarDaysSt
 
   const rawSpentByDay = new Map<number, number>();
   const rawSavedByDay = new Map<number, number>();
+
+  for (const exp of monthData.directExpenses || []) {
+    const rawDate = exp.date ? exp.date.split('T')[0].trim() : '';
+    if (!rawDate.startsWith(monthPrefix)) continue;
+    const day = parseInt(rawDate.split('-')[2], 10);
+    if (isNaN(day) || day < 1 || day > daysInMonth) continue;
+    const signedAmount = getExpenseSignedAmount(exp);
+    if (signedAmount !== 0) {
+      rawSpentByDay.set(day, (rawSpentByDay.get(day) || 0) + signedAmount);
+    }
+  }
 
   for (const cat of monthData.categories || []) {
     const isGoal = cat.kind === 'goal';
@@ -700,6 +851,20 @@ export function exportMonthSummaryAsCSV(monthData: MonthData): string {
       category: 'Renda',
       description: 'Renda fixa mensal',
       amount: Number(monthData.income) || 0,
+    });
+  }
+
+  // Despesas e reembolsos diretos (sem categoria obrigatória)
+  for (const exp of monthData.directExpenses || []) {
+    const { sortKey, display } = formatCSVDate(exp.date, monthData.month, monthData.year);
+    const isRefund = exp.kind === 'refund';
+    rows.push({
+      sortKey,
+      dateDisplay: display,
+      type: isRefund ? 'Reembolso' : 'Despesa',
+      category: 'Sem categoria',
+      description: exp.description?.trim() || (isRefund ? 'Reembolso avulso' : 'Gasto avulso'),
+      amount: Number(exp.amount) || 0,
     });
   }
 
@@ -907,18 +1072,20 @@ export function calculateCumulativeGoalSaved(
 }
 
 export interface InstallmentGenerationOptions {
-  baseCategory: Category;
+  baseCategory?: Category | null;
   enteredAmount: number;
   isTotalAmount: boolean;
   installmentsCount: number;
   startDateStr: string;
   description?: string;
   kind?: ExpenseKind;
+  cardId?: string;
+  closingDay?: number;
 }
 
 /**
  * Distributes an expense across `installmentsCount` consecutive months, creating target
- * month records and cloned categories if missing.
+ * month records, cloned categories (when a category is targeted) or directExpenses.
  */
 export function applyInstallmentsAcrossMonths(
   months: Record<string, MonthData>,
@@ -949,7 +1116,7 @@ export function applyInstallmentsAcrossMonths(
 
   const groupId = `inst-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
   const nextMonths: Record<string, MonthData> = { ...months };
-  const baseDesc = options.description?.trim() || options.baseCategory.name;
+  const baseDesc = options.description?.trim() || options.baseCategory?.name || 'Compra parcelada';
   const nowIso = new Date().toISOString();
 
   let targetMonth = startMonth;
@@ -967,6 +1134,9 @@ export function applyInstallmentsAcrossMonths(
     ).padStart(2, '0')}`;
 
     const amountBRL = perInstallmentCents[i] / 100;
+    const invoiceMonthKey = options.cardId
+      ? computeInvoiceMonthKey(formattedDate, options.closingDay ?? 25)
+      : undefined;
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
       amount: amountBRL,
@@ -974,46 +1144,56 @@ export function applyInstallmentsAcrossMonths(
       date: formattedDate,
       createdAt: Date.now() + i,
       ...(options.kind === 'refund' ? { kind: 'refund' as const } : {}),
+      ...(options.cardId ? { cardId: options.cardId } : {}),
+      ...(invoiceMonthKey ? { invoiceMonthKey } : {}),
       installmentGroupId: groupId,
       installmentIndex: i + 1,
       installmentTotal: count,
     };
 
-    const categories = existingMonth.categories || [];
-    const matchedCatIndex = categories.findIndex(
-      (c) =>
-        c.id === options.baseCategory.id ||
-        c.name.trim().toLowerCase() === options.baseCategory.name.trim().toLowerCase()
-    );
-
-    let updatedCategories: Category[];
-    if (matchedCatIndex >= 0) {
-      updatedCategories = categories.map((cat, idx) =>
-        idx === matchedCatIndex
-          ? { ...cat, expenses: [newExpense, ...(cat.expenses || [])] }
-          : cat
-      );
-    } else {
-      const clonedCategory: Category = {
-        id: `cat-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
-        name: options.baseCategory.name,
-        budgeted: options.baseCategory.budgeted,
-        icon: options.baseCategory.icon,
-        color: options.baseCategory.color,
-        ...(options.baseCategory.kind ? { kind: options.baseCategory.kind } : {}),
-        ...(options.baseCategory.goalTarget !== undefined
-          ? { goalTarget: options.baseCategory.goalTarget }
-          : {}),
-        expenses: [newExpense],
+    if (!options.baseCategory) {
+      nextMonths[key] = {
+        ...existingMonth,
+        directExpenses: [newExpense, ...(existingMonth.directExpenses || [])],
+        updatedAt: nowIso,
       };
-      updatedCategories = [...categories, clonedCategory];
-    }
+    } else {
+      const categories = existingMonth.categories || [];
+      const matchedCatIndex = categories.findIndex(
+        (c) =>
+          c.id === options.baseCategory!.id ||
+          c.name.trim().toLowerCase() === options.baseCategory!.name.trim().toLowerCase()
+      );
 
-    nextMonths[key] = {
-      ...existingMonth,
-      categories: updatedCategories,
-      updatedAt: nowIso,
-    };
+      let updatedCategories: Category[];
+      if (matchedCatIndex >= 0) {
+        updatedCategories = categories.map((cat, idx) =>
+          idx === matchedCatIndex
+            ? { ...cat, expenses: [newExpense, ...(cat.expenses || [])] }
+            : cat
+        );
+      } else {
+        const clonedCategory: Category = {
+          id: `cat-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+          name: options.baseCategory.name,
+          budgeted: options.baseCategory.budgeted,
+          icon: options.baseCategory.icon,
+          color: options.baseCategory.color,
+          ...(options.baseCategory.kind ? { kind: options.baseCategory.kind } : {}),
+          ...(options.baseCategory.goalTarget !== undefined
+            ? { goalTarget: options.baseCategory.goalTarget }
+            : {}),
+          expenses: [newExpense],
+        };
+        updatedCategories = [...categories, clonedCategory];
+      }
+
+      nextMonths[key] = {
+        ...existingMonth,
+        categories: updatedCategories,
+        updatedAt: nowIso,
+      };
+    }
 
     const next = getNextMonth(targetMonth, targetYear);
     targetMonth = next.month;
@@ -1028,7 +1208,8 @@ export function applyInstallmentsAcrossMonths(
  */
 export function applyRecurringTemplatesToMonth(
   monthData: MonthData,
-  templates: RecurringTemplate[]
+  templates: RecurringTemplate[],
+  cards: CreditCard[] = []
 ): { monthData: MonthData; changed: boolean } {
   if (!templates || templates.length === 0) {
     return { monthData, changed: false };
@@ -1037,9 +1218,11 @@ export function applyRecurringTemplatesToMonth(
   const targetSerial = monthData.year * 12 + monthData.month;
   const applied = new Set(monthData.appliedRecurringIds || []);
   const daysInMonth = new Date(monthData.year, monthData.month, 0).getDate();
+  const cardsById = new Map(cards.map((c) => [c.id, c]));
 
   let updatedIncomes = [...(monthData.incomes || [])];
   let updatedCategories = [...(monthData.categories || [])];
+  let updatedDirectExpenses = [...(monthData.directExpenses || [])];
   let changed = false;
 
   for (const tpl of templates) {
@@ -1066,10 +1249,11 @@ export function applyRecurringTemplatesToMonth(
       applied.add(tpl.id);
       changed = true;
     } else if (tpl.type === 'expense') {
-      const catName = (tpl.categoryName || 'Fixos').trim();
-      const catIndex = updatedCategories.findIndex(
-        (c) => c.name.trim().toLowerCase() === catName.toLowerCase()
-      );
+      const card = tpl.cardId ? cardsById.get(tpl.cardId) : undefined;
+      const invoiceMonthKey = card
+        ? computeInvoiceMonthKey(dateStr, card.closingDay)
+        : undefined;
+
       const expense: Expense = {
         id: `exp-rec-${tpl.id}-${monthData.year}${String(monthData.month).padStart(2, '0')}`,
         amount: tpl.amount,
@@ -1077,25 +1261,38 @@ export function applyRecurringTemplatesToMonth(
         date: dateStr,
         createdAt: Date.now(),
         recurringTemplateId: tpl.id,
+        ...(tpl.cardId ? { cardId: tpl.cardId } : {}),
+        ...(invoiceMonthKey ? { invoiceMonthKey } : {}),
       };
 
-      if (catIndex >= 0) {
-        const existingCat = updatedCategories[catIndex];
-        updatedCategories[catIndex] = {
-          ...existingCat,
-          expenses: [expense, ...(existingCat.expenses || [])],
-        };
+      const rawCatName = (tpl.categoryName || '').trim();
+      const catName =
+        rawCatName && rawCatName.toLowerCase() !== 'sem categoria' ? rawCatName : '';
+
+      if (!catName) {
+        updatedDirectExpenses = [expense, ...updatedDirectExpenses];
       } else {
-        updatedCategories.push({
-          id: `cat-rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-          name: catName,
-          budgeted: tpl.amount,
-          icon: tpl.categoryIcon || 'repeat',
-          color: '#71717a',
-          ...(tpl.categoryKind ? { kind: tpl.categoryKind } : {}),
-          ...(tpl.goalTarget !== undefined ? { goalTarget: tpl.goalTarget } : {}),
-          expenses: [expense],
-        });
+        const catIndex = updatedCategories.findIndex(
+          (c) => c.name.trim().toLowerCase() === catName.toLowerCase()
+        );
+        if (catIndex >= 0) {
+          const existingCat = updatedCategories[catIndex];
+          updatedCategories[catIndex] = {
+            ...existingCat,
+            expenses: [expense, ...(existingCat.expenses || [])],
+          };
+        } else {
+          updatedCategories.push({
+            id: `cat-rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            name: catName,
+            budgeted: tpl.categoryKind === 'goal' ? tpl.amount : 0,
+            icon: tpl.categoryIcon || 'repeat',
+            color: '#71717a',
+            ...(tpl.categoryKind ? { kind: tpl.categoryKind } : {}),
+            ...(tpl.goalTarget !== undefined ? { goalTarget: tpl.goalTarget } : {}),
+            expenses: [expense],
+          });
+        }
       }
       applied.add(tpl.id);
       changed = true;
@@ -1118,6 +1315,7 @@ export function applyRecurringTemplatesToMonth(
       income: totalIncome,
       incomes: updatedIncomes,
       categories: updatedCategories,
+      directExpenses: updatedDirectExpenses,
       appliedRecurringIds: Array.from(applied),
       updatedAt: new Date().toISOString(),
     },
@@ -1147,6 +1345,10 @@ export function pauseRecurringTemplateInMonths(
     const nextIncomes = prevIncomes.filter((i) => i.recurringTemplateId !== templateId);
     const incomesChanged = nextIncomes.length !== prevIncomes.length;
 
+    const prevDirect = m.directExpenses || [];
+    const nextDirect = prevDirect.filter((e) => e.recurringTemplateId !== templateId);
+    const directChanged = nextDirect.length !== prevDirect.length;
+
     let catsChanged = false;
     const nextCategories = (m.categories || []).map((c) => {
       const prevExps = c.expenses || [];
@@ -1162,7 +1364,7 @@ export function pauseRecurringTemplateInMonths(
     const nextApplied = prevApplied.filter((id) => id !== templateId);
     const appliedChanged = nextApplied.length !== prevApplied.length;
 
-    if (!incomesChanged && !catsChanged && !appliedChanged) continue;
+    if (!incomesChanged && !directChanged && !catsChanged && !appliedChanged) continue;
 
     const nextTotalIncome = incomesChanged
       ? nextIncomes.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
@@ -1172,6 +1374,7 @@ export function pauseRecurringTemplateInMonths(
       ...m,
       income: nextTotalIncome,
       incomes: nextIncomes,
+      directExpenses: nextDirect,
       categories: nextCategories,
       appliedRecurringIds: nextApplied,
       updatedAt: nowIso,
@@ -1188,11 +1391,13 @@ export function syncRecurringTemplateInMonths(
   months: Record<string, MonthData>,
   template: RecurringTemplate,
   fromMonth: number,
-  fromYear: number
+  fromYear: number,
+  cards: CreditCard[] = []
 ): Record<string, MonthData> {
   const fromSerial = fromYear * 12 + fromMonth;
   const nextMonths: Record<string, MonthData> = { ...months };
   const nowIso = new Date().toISOString();
+  const cardsById = new Map(cards.map((c) => [c.id, c]));
 
   for (const [key, m] of Object.entries(nextMonths)) {
     const serial = m.year * 12 + m.month;
@@ -1227,31 +1432,58 @@ export function syncRecurringTemplateInMonths(
       };
     } else {
       let movedExpense: Expense | null = null;
-      let sourceCatIndex = -1;
       let changed = false;
+      const card = template.cardId ? cardsById.get(template.cardId) : undefined;
+      const nextInvoiceKey = card ? computeInvoiceMonthKey(nextDate, card.closingDay) : undefined;
 
-      const targetCatName = (template.categoryName || 'Fixos').trim();
-      let nextCategories = (m.categories || []).map((cat, idx) => {
-        const idxExp = (cat.expenses || []).findIndex(
-          (e) => e.recurringTemplateId === template.id
-        );
-        if (idxExp < 0) return cat;
-        changed = true;
-        const existing = cat.expenses[idxExp];
-        const updatedExp: Expense = {
+      const rawTargetCat = (template.categoryName || '').trim();
+      const targetCatName =
+        rawTargetCat && rawTargetCat.toLowerCase() !== 'sem categoria' ? rawTargetCat : '';
+
+      const applyTemplateFields = (existing: Expense): Expense => {
+        const nextExp: Expense = {
           ...existing,
           amount: template.amount,
           description: template.name,
           date: nextDate,
         };
-        if (cat.name.trim().toLowerCase() === targetCatName.toLowerCase()) {
+        if (template.cardId) {
+          nextExp.cardId = template.cardId;
+          if (nextInvoiceKey) nextExp.invoiceMonthKey = nextInvoiceKey;
+        } else {
+          delete nextExp.cardId;
+          delete nextExp.invoiceMonthKey;
+        }
+        return nextExp;
+      };
+
+      let nextDirectExpenses = [...(m.directExpenses || [])];
+      const directIdx = nextDirectExpenses.findIndex((e) => e.recurringTemplateId === template.id);
+      if (directIdx >= 0) {
+        changed = true;
+        const updatedExp = applyTemplateFields(nextDirectExpenses[directIdx]);
+        if (!targetCatName) {
+          nextDirectExpenses[directIdx] = updatedExp;
+        } else {
+          movedExpense = updatedExp;
+          nextDirectExpenses = nextDirectExpenses.filter((_, i) => i !== directIdx);
+        }
+      }
+
+      let nextCategories = (m.categories || []).map((cat) => {
+        const idxExp = (cat.expenses || []).findIndex(
+          (e) => e.recurringTemplateId === template.id
+        );
+        if (idxExp < 0) return cat;
+        changed = true;
+        const updatedExp = applyTemplateFields(cat.expenses[idxExp]);
+        if (targetCatName && cat.name.trim().toLowerCase() === targetCatName.toLowerCase()) {
           return {
             ...cat,
             expenses: cat.expenses.map((e, i) => (i === idxExp ? updatedExp : e)),
           };
         }
         movedExpense = updatedExp;
-        sourceCatIndex = idx;
         return {
           ...cat,
           expenses: cat.expenses.filter((_, i) => i !== idxExp),
@@ -1260,33 +1492,38 @@ export function syncRecurringTemplateInMonths(
 
       if (!changed) continue;
 
-      if (movedExpense && sourceCatIndex >= 0) {
-        const destIdx = nextCategories.findIndex(
-          (c) => c.name.trim().toLowerCase() === targetCatName.toLowerCase()
-        );
-        if (destIdx >= 0) {
-          nextCategories = nextCategories.map((c, idx) =>
-            idx === destIdx ? { ...c, expenses: [movedExpense!, ...(c.expenses || [])] } : c
-          );
+      if (movedExpense) {
+        if (!targetCatName) {
+          nextDirectExpenses = [movedExpense, ...nextDirectExpenses];
         } else {
-          nextCategories = [
-            ...nextCategories,
-            {
-              id: `cat-rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-              name: targetCatName,
-              budgeted: template.amount,
-              icon: template.categoryIcon || 'repeat',
-              color: '#71717a',
-              ...(template.categoryKind ? { kind: template.categoryKind } : {}),
-              ...(template.goalTarget !== undefined ? { goalTarget: template.goalTarget } : {}),
-              expenses: [movedExpense],
-            },
-          ];
+          const destIdx = nextCategories.findIndex(
+            (c) => c.name.trim().toLowerCase() === targetCatName.toLowerCase()
+          );
+          if (destIdx >= 0) {
+            nextCategories = nextCategories.map((c, idx) =>
+              idx === destIdx ? { ...c, expenses: [movedExpense!, ...(c.expenses || [])] } : c
+            );
+          } else {
+            nextCategories = [
+              ...nextCategories,
+              {
+                id: `cat-rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+                name: targetCatName,
+                budgeted: template.categoryKind === 'goal' ? template.amount : 0,
+                icon: template.categoryIcon || 'repeat',
+                color: '#71717a',
+                ...(template.categoryKind ? { kind: template.categoryKind } : {}),
+                ...(template.goalTarget !== undefined ? { goalTarget: template.goalTarget } : {}),
+                expenses: [movedExpense],
+              },
+            ];
+          }
         }
       }
 
       nextMonths[key] = {
         ...m,
+        directExpenses: nextDirectExpenses,
         categories: nextCategories,
         updatedAt: nowIso,
       };
@@ -1320,6 +1557,11 @@ export function detachRecurringTemplateFromMonths(
         const { recurringTemplateId: _removed, ...rest } = inc;
         return rest;
       });
+      const nextDirect = (m.directExpenses || []).map((exp) => {
+        if (exp.recurringTemplateId !== templateId) return exp;
+        const { recurringTemplateId: _removed, ...rest } = exp;
+        return rest;
+      });
       const nextCategories = (m.categories || []).map((cat) => ({
         ...cat,
         expenses: (cat.expenses || []).map((exp) => {
@@ -1333,6 +1575,7 @@ export function detachRecurringTemplateFromMonths(
       nextMonths[key] = {
         ...m,
         incomes: nextIncomes,
+        directExpenses: nextDirect,
         categories: nextCategories,
         appliedRecurringIds: nextApplied,
         updatedAt: nowIso,
@@ -1340,6 +1583,9 @@ export function detachRecurringTemplateFromMonths(
     } else {
       const prevIncomes = m.incomes || [];
       const nextIncomes = prevIncomes.filter((i) => i.recurringTemplateId !== templateId);
+      const nextDirect = (m.directExpenses || []).filter(
+        (e) => e.recurringTemplateId !== templateId
+      );
       const nextCategories = (m.categories || []).map((c) => ({
         ...c,
         expenses: (c.expenses || []).filter((e) => e.recurringTemplateId !== templateId),
@@ -1354,6 +1600,7 @@ export function detachRecurringTemplateFromMonths(
         ...m,
         income: nextTotalIncome,
         incomes: nextIncomes,
+        directExpenses: nextDirect,
         categories: nextCategories,
         appliedRecurringIds: nextApplied,
         updatedAt: nowIso,
@@ -1453,7 +1700,8 @@ export function countSavedMonths(
     const hasData =
       (Number(m.income) || 0) > 0 ||
       (m.incomes || []).length > 0 ||
-      (m.categories || []).length > 0;
+      (m.categories || []).length > 0 ||
+      (m.directExpenses || []).length > 0;
     return hasData;
   }).length;
 }

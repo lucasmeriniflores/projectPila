@@ -10,25 +10,48 @@ import {
   RotateCcw,
   Edit2,
   PiggyBank,
+  Wallet,
+  Clock,
+  Check,
 } from 'lucide-react';
-import { Category, Expense, MonthData, IncomeEntry } from '../types/finance';
+import {
+  AppointmentItem,
+  Category,
+  CreditCard,
+  Expense,
+  MonthData,
+  IncomeEntry,
+} from '../types/finance';
 import { formatBRL, calculateCalendarSearchTotals, calculateCalendarDaysStats } from '../utils/finance';
 import { maskMoney, maskCompactMoney } from '../utils/privacy';
+import { formatIsoDateLocal } from '../utils/lifePlanner';
 import { useCountUp } from '../hooks/useCountUp';
 import { CategoryIcon } from './CategoryIcon';
 import { PilaMascot } from './PilaMascot';
+import { AppointmentModal } from './AppointmentModal';
 
 interface ExpensesCalendarProps {
   currentMonth: number; // 1-12
   currentYear: number;
   monthData: MonthData;
-  onOpenExpenseModal: (category: Category, date?: string) => void;
+  creditCards?: CreditCard[];
+  appointments?: AppointmentItem[];
+  openAppointmentToken?: number;
+  onOpenExpenseModal: (category: Category | null, date?: string) => void;
   onOpenCategoryModal: () => void;
-  onEditExpense?: (category: Category, expense: Expense) => void;
-  onDeleteExpense: (categoryId: string, expenseId: string) => void;
+  onEditExpense?: (category: Category | null, expense: Expense) => void;
+  onDeleteExpense: (categoryId: string | null, expenseId: string) => void;
   onOpenIncomeModal?: (date?: string) => void;
   onEditIncomeEntry?: (entry: IncomeEntry) => void;
   onDeleteIncomeEntry?: (incomeId: string) => void;
+  onAddAppointment?: (apt: Omit<AppointmentItem, 'id' | 'createdAt'>) => void;
+  onUpdateAppointment?: (
+    id: string,
+    updates: { title: string; date: string; time?: string; estimatedAmount?: number; notes?: string }
+  ) => void;
+  onToggleAppointment?: (id: string) => void;
+  onDeleteAppointment?: (id: string) => void;
+  onLaunchAppointmentExpense?: (apt: AppointmentItem) => void;
   hideValues?: boolean;
   animationsEnabled?: boolean;
   resetKey?: string;
@@ -38,7 +61,7 @@ interface ExpensesCalendarProps {
 
 interface ExpenseWithCategory {
   expense: Expense;
-  category: Category;
+  category: Category | null;
 }
 
 interface SearchResultItem {
@@ -47,10 +70,11 @@ interface SearchResultItem {
   name: string;
   categoryName?: string;
   categoryIcon?: string;
+  cardName?: string;
   amount: number;
   dateStr: string;
   day: number;
-  rawExpense?: { categoryId: string; expenseId: string };
+  rawExpense?: { categoryId: string | null; expenseId: string };
   rawIncomeId?: string;
 }
 
@@ -75,13 +99,20 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
   currentMonth,
   currentYear,
   monthData,
+  creditCards = [],
+  appointments = [],
+  openAppointmentToken = 0,
   onOpenExpenseModal,
-  onOpenCategoryModal,
   onEditExpense,
   onDeleteExpense,
   onOpenIncomeModal,
   onEditIncomeEntry,
   onDeleteIncomeEntry,
+  onAddAppointment,
+  onUpdateAppointment,
+  onToggleAppointment,
+  onDeleteAppointment,
+  onLaunchAppointmentExpense,
   hideValues = false,
   animationsEnabled = true,
   resetKey,
@@ -89,17 +120,37 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
   onConsumeTodayToken,
 }) => {
   const today = useMemo(() => new Date(), []);
+  const todayIso = useMemo(() => formatIsoDateLocal(today), [today]);
   const isCurrentActiveMonth =
     today.getMonth() + 1 === currentMonth && today.getFullYear() === currentYear;
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [legendFilter, setLegendFilter] = useState<
+    'all' | 'appointment' | 'income' | 'goal' | 'expense'
+  >('all');
   const [visibleSearchLimit, setVisibleSearchLimit] = useState(40);
   const [visibleDayEntriesLimit, setVisibleDayEntriesLimit] = useState(40);
+  const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
+  const [editingAppointment, setEditingAppointment] = useState<AppointmentItem | null>(null);
+
+  const cardsById = useMemo(
+    () => new Map(creditCards.map((c) => [c.id, c])),
+    [creditCards]
+  );
 
   const { expensesByDate, goalDepositsByDate, refundsByDate } = useMemo(() => {
     const expMap = new Map<string, ExpenseWithCategory[]>();
     const goalMap = new Map<string, ExpenseWithCategory[]>();
     const refMap = new Map<string, ExpenseWithCategory[]>();
+
+    (monthData.directExpenses || []).forEach((exp) => {
+      const rawDate = exp.date ? exp.date.split('T')[0] : '';
+      if (!rawDate) return;
+      const targetMap = exp.kind === 'refund' ? refMap : expMap;
+      const currentList = targetMap.get(rawDate) || [];
+      currentList.push({ expense: exp, category: null });
+      targetMap.set(rawDate, currentList);
+    });
 
     (monthData.categories || []).forEach((cat) => {
       const isGoalCat = cat.kind === 'goal';
@@ -123,7 +174,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
       goalDepositsByDate: goalMap,
       refundsByDate: refMap,
     };
-  }, [monthData.categories]);
+  }, [monthData.categories, monthData.directExpenses]);
 
   const incomesByDate = useMemo(() => {
     const map = new Map<string, IncomeEntry[]>();
@@ -177,6 +228,47 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
     safeSelectedDay
   ).padStart(2, '0')}`;
 
+  React.useEffect(() => {
+    if (openAppointmentToken > 0 && onAddAppointment) {
+      setEditingAppointment(null);
+      setIsAppointmentModalOpen(true);
+    }
+  }, [openAppointmentToken, onAddAppointment]);
+
+  const appointmentsByDate = useMemo(() => {
+    const map = new Map<string, AppointmentItem[]>();
+    for (const apt of appointments) {
+      if (!apt.date) continue;
+      const list = map.get(apt.date) || [];
+      list.push(apt);
+      map.set(apt.date, list);
+    }
+    for (const [key, list] of map.entries()) {
+      list.sort(
+        (a, b) =>
+          Number(Boolean(a.done)) - Number(Boolean(b.done)) ||
+          (a.time || '99:99').localeCompare(b.time || '99:99')
+      );
+      map.set(key, list);
+    }
+    return map;
+  }, [appointments]);
+
+  const upcomingAppointments = useMemo(
+    () =>
+      [...appointments]
+        .filter((a) => a.date >= todayIso)
+        .sort(
+          (a, b) =>
+            Number(Boolean(a.done)) - Number(Boolean(b.done)) ||
+            a.date.localeCompare(b.date) ||
+            (a.time || '99:99').localeCompare(b.time || '99:99')
+        )
+        .slice(0, 6),
+    [appointments, todayIso]
+  );
+
+  const selectedDayAppointments = appointmentsByDate.get(selectedDateStr) || [];
   const selectedDayExpenses = expensesByDate.get(selectedDateStr) || [];
   const selectedDayGoalDeposits = goalDepositsByDate.get(selectedDateStr) || [];
   const selectedDayRefunds = refundsByDate.get(selectedDateStr) || [];
@@ -206,7 +298,8 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
     totalEarnedOnSelectedDay > 0 ||
     totalSavedOnSelectedDay > 0 ||
     totalRefundedOnSelectedDay > 0 ||
-    totalSpentOnSelectedDay > 0;
+    totalSpentOnSelectedDay > 0 ||
+    selectedDayAppointments.length > 0;
 
   const calendarStats = useMemo(() => {
     return calculateCalendarDaysStats(monthData);
@@ -221,12 +314,32 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
   const allSearchableItems = useMemo(() => {
     const list: SearchResultItem[] = [];
 
+    (monthData.directExpenses || []).forEach((exp) => {
+      const rawDate = exp.date ? exp.date.split('T')[0] : '';
+      const day = rawDate ? parseInt(rawDate.split('-')[2], 10) : 0;
+      const isRefund = exp.kind === 'refund';
+      const cardName = exp.cardId ? cardsById.get(exp.cardId)?.name : undefined;
+      list.push({
+        id: `dir-${exp.id}`,
+        type: isRefund ? 'refund' : 'expense',
+        name: exp.description || (isRefund ? 'Reembolso' : 'Gasto avulso'),
+        categoryName: 'Sem categoria',
+        categoryIcon: 'tag',
+        cardName,
+        amount: exp.amount,
+        dateStr: rawDate,
+        day,
+        rawExpense: { categoryId: null, expenseId: exp.id },
+      });
+    });
+
     (monthData.categories || []).forEach((cat) => {
       const isGoalCat = cat.kind === 'goal';
       (cat.expenses || []).forEach((exp) => {
         const rawDate = exp.date ? exp.date.split('T')[0] : '';
         const day = rawDate ? parseInt(rawDate.split('-')[2], 10) : 0;
         const isRefund = exp.kind === 'refund';
+        const cardName = exp.cardId ? cardsById.get(exp.cardId)?.name : undefined;
         const itemType: SearchResultItem['type'] = isRefund
           ? 'refund'
           : isGoalCat
@@ -244,6 +357,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
               : cat.name),
           categoryName: cat.name,
           categoryIcon: cat.icon,
+          cardName,
           amount: exp.amount,
           dateStr: rawDate,
           day,
@@ -267,7 +381,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
     });
 
     return list;
-  }, [monthData]);
+  }, [monthData, cardsById]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
@@ -321,13 +435,14 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
 
   const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
 
+  const spendingCategories = useMemo(
+    () => (monthData.categories || []).filter((c) => c.kind !== 'goal'),
+    [monthData.categories]
+  );
+
   const handleStartAddExpense = () => {
-    if (!monthData.categories || monthData.categories.length === 0) {
-      onOpenCategoryModal();
-      return;
-    }
-    if (monthData.categories.length === 1) {
-      onOpenExpenseModal(monthData.categories[0], selectedDateStr);
+    if (spendingCategories.length === 0) {
+      onOpenExpenseModal(null, selectedDateStr);
       return;
     }
     setIsCategoryPickerOpen(true);
@@ -374,18 +489,21 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
     });
 
     selectedDayRefunds.forEach(({ expense, category }) => {
+      const cardName = expense.cardId ? cardsById.get(expense.cardId)?.name : undefined;
+      const baseSub = category ? `Reembolso em ${category.name}` : 'Reembolso avulso';
       items.push({
-        key: `ref-${category.id}-${expense.id}`,
+        key: `ref-${category?.id || 'dir'}-${expense.id}`,
         kind: 'refund',
-        title: expense.description || `Reembolso · ${category.name}`,
-        subtitle: `Reembolso em ${category.name}`,
+        title: expense.description || (category ? `Reembolso · ${category.name}` : 'Reembolso'),
+        subtitle: cardName ? `${baseSub} · ${cardName}` : baseSub,
         amount: expense.amount,
-        iconName: category.icon,
+        iconName: category?.icon || 'tag',
         expensePair: { expense, category },
       });
     });
 
     selectedDayGoalDeposits.forEach(({ expense, category }) => {
+      if (!category) return;
       items.push({
         key: `goal-${category.id}-${expense.id}`,
         kind: 'goal',
@@ -398,34 +516,82 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
     });
 
     selectedDayExpenses.forEach(({ expense, category }) => {
+      const cardName = expense.cardId ? cardsById.get(expense.cardId)?.name : undefined;
+      const baseSub = category ? category.name : 'Sem categoria';
       items.push({
-        key: `exp-${category.id}-${expense.id}`,
+        key: `exp-${category?.id || 'dir'}-${expense.id}`,
         kind: 'expense',
-        title: expense.description || category.name,
-        subtitle: category.name,
+        title: expense.description || (category ? category.name : 'Gasto avulso'),
+        subtitle: cardName ? `${baseSub} · ${cardName}` : baseSub,
         amount: expense.amount,
-        iconName: category.icon,
+        iconName: category?.icon || 'tag',
         expensePair: { expense, category },
       });
     });
 
     return items;
-  }, [selectedDayIncomes, selectedDayRefunds, selectedDayGoalDeposits, selectedDayExpenses]);
+  }, [
+    selectedDayIncomes,
+    selectedDayRefunds,
+    selectedDayGoalDeposits,
+    selectedDayExpenses,
+    cardsById,
+  ]);
 
   const hasSavedTotals = calendarStats.totalSaved > 0;
 
+  const openCreateAppointmentModal = () => {
+    setEditingAppointment(null);
+    setIsAppointmentModalOpen(true);
+  };
+
+  const startEditAppointment = (apt: AppointmentItem) => {
+    setEditingAppointment(apt);
+    setIsAppointmentModalOpen(true);
+  };
+
+  const handleSaveAppointmentModal = (data: {
+    title: string;
+    date: string;
+    time?: string;
+    estimatedAmount?: number;
+    notes?: string;
+  }) => {
+    if (editingAppointment && onUpdateAppointment) {
+      onUpdateAppointment(editingAppointment.id, data);
+      return;
+    }
+    if (!onAddAppointment) return;
+    onAddAppointment({
+      ...data,
+      done: false,
+    });
+  };
+
   return (
-    <div className="space-y-4 animate-in fade-in duration-300">
+    <div className="space-y-3.5 pb-14">
+      {/* Agenda Header */}
+      <div className="flex items-center justify-between gap-3 pt-0.5">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold text-zinc-950 dark:text-white font-display tracking-tight leading-tight">
+            Agenda
+          </h1>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+            Compromissos e movimentações do mês em um só lugar
+          </p>
+        </div>
+      </div>
+
       {/* Top Bar: Search + Unified Calm Summary Strip */}
       <div className="space-y-3">
         <section aria-label="Busca de movimentações no calendário" className="w-full">
-          <div className="relative flex items-center bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-full px-4 py-2.5 transition-colors focus-within:border-zinc-400 dark:focus-within:border-white/30">
+          <div className="relative flex items-center liquid-glass-card rounded-full px-4 py-2.5 transition-colors focus-within:border-emerald-500/60">
             <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 mr-2.5 shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar lançamentos ou valor..."
+              placeholder="Buscar lançamentos, categoria ou valor..."
               className="w-full bg-transparent border-0 outline-none ring-0 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 font-sans tracking-tight focus:outline-none focus:ring-0 focus:border-0"
             />
             {searchQuery && (
@@ -445,9 +611,9 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
         {!isSearching ? (
           <section
             aria-label="Resumo de dias no calendário"
-            className="rounded-2xl bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] px-4 py-3.5"
+            className="rounded-[26px] liquid-glass-card px-5 py-4"
           >
-            <div className={`grid gap-4 ${hasSavedTotals ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+            <div className={`grid gap-x-5 gap-y-3 ${hasSavedTotals ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
               <div className="min-w-0">
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
                   Gasto no mês
@@ -528,7 +694,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
           filteredItems.length > 0 && (
             <section
               aria-label="Totais da busca"
-              className="rounded-2xl bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] px-4 py-3 animate-in fade-in duration-150"
+              className="rounded-[26px] liquid-glass-card px-5 py-3.5 animate-in fade-in duration-150"
             >
               <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
                 {searchTotals.earnedCount > 0 && (
@@ -593,26 +759,53 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
         <section
           data-tour-id="calendar-board"
           aria-label={`Calendário de ${MONTH_NAMES[currentMonth - 1]} de ${currentYear}`}
-          className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-2xl p-4 sm:p-5 space-y-3"
+          className="liquid-glass-card rounded-[26px] p-4 sm:p-5 space-y-3.5"
         >
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 font-display tracking-tight truncate">
-              {MONTH_NAMES[currentMonth - 1]} {currentYear}
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-zinc-100 font-display tracking-tight truncate">
+                {MONTH_NAMES[currentMonth - 1]} {currentYear}
+              </h2>
+              {isCurrentActiveMonth && safeSelectedDay !== today.getDate() && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay(today.getDate())}
+                  className="px-2.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold cursor-pointer hover:bg-emerald-500/20 transition-colors"
+                >
+                  Hoje
+                </button>
+              )}
+            </div>
 
-            <div className="flex items-center gap-3 text-[10px] text-zinc-500 dark:text-zinc-400 shrink-0">
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
-                <span>Entrou</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400" />
-                <span>Guardado</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400" />
-                <span>Gastou</span>
-              </span>
+            <div className="flex flex-wrap items-center justify-end gap-1 text-[10px] text-zinc-500 dark:text-zinc-400 shrink-0">
+              {(
+                [
+                  { id: 'appointment', label: 'Compromisso', dot: 'bg-indigo-500 dark:bg-indigo-400' },
+                  { id: 'income', label: 'Entrou', dot: 'bg-emerald-500 dark:bg-emerald-400' },
+                  { id: 'goal', label: 'Guardado', dot: 'bg-cyan-500 dark:bg-cyan-400' },
+                  { id: 'expense', label: 'Gastou', dot: 'bg-rose-500 dark:bg-rose-400' },
+                ] as const
+              ).map((item) => {
+                const active = legendFilter === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setLegendFilter((prev) => (prev === item.id ? 'all' : item.id))
+                    }
+                    className={`px-2.5 py-1 rounded-full flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 font-semibold'
+                        : 'bg-zinc-100/70 dark:bg-white/[0.04] hover:bg-zinc-200/70 dark:hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${item.dot}`} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -653,10 +846,13 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
               const goals = goalDepositsByDate.get(dateStr) || [];
               const refs = refundsByDate.get(dateStr) || [];
               const incs = incomesByDate.get(dateStr) || [];
+              const apts = appointmentsByDate.get(dateStr) || [];
 
               const hasExpenses = exps.length > 0;
               const hasGoals = goals.length > 0;
               const hasIncomes = incs.length > 0 || refs.length > 0;
+              const hasAppointments = apts.length > 0;
+              const allAptsDone = hasAppointments && apts.every((a) => Boolean(a.done));
 
               const daySpent = exps.reduce((acc, curr) => acc + curr.expense.amount, 0);
               const daySaved = goals.reduce((acc, curr) => acc + curr.expense.amount, 0);
@@ -667,7 +863,14 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
               const isToday = isCurrentActiveMonth && day === today.getDate();
               const isSelected = day === safeSelectedDay;
               const isMatchDay = matchingDaysSet.has(day);
-              const hasAny = hasIncomes || hasGoals || hasExpenses;
+              const hasAny = hasIncomes || hasGoals || hasExpenses || hasAppointments;
+
+              const matchesLegendFilter =
+                legendFilter === 'all' ||
+                (legendFilter === 'appointment' && hasAppointments) ||
+                (legendFilter === 'income' && hasIncomes) ||
+                (legendFilter === 'goal' && hasGoals) ||
+                (legendFilter === 'expense' && hasExpenses);
 
               let cellStyle =
                 'bg-transparent hover:bg-zinc-100/80 dark:hover:bg-white/[0.04] border border-transparent';
@@ -680,6 +883,8 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                 } else {
                   cellStyle = 'opacity-25 border border-transparent';
                 }
+              } else if (legendFilter !== 'all' && !matchesLegendFilter && !isSelected) {
+                cellStyle = 'opacity-30 border border-transparent';
               } else if (isSelected) {
                 cellStyle =
                   'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 border border-zinc-900 dark:border-white shadow-xs';
@@ -696,6 +901,9 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                   ? `${(val / 1000).toFixed(1).replace('.0', '')}k`
                   : `${Math.round(val)}`;
 
+              const primaryIsAppointment =
+                !hasExpenses && !hasIncomes && !hasGoals && hasAppointments;
+
               // Single primary figure per day tile to keep calendar ultra-scannable
               const primaryLabel = hasExpenses
                 ? maskCompactMoney(formatCompactCell(daySpent), hideValues, '-')
@@ -703,17 +911,23 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                 ? maskCompactMoney(formatCompactCell(dayEarned), hideValues, '+')
                 : hasGoals
                 ? maskCompactMoney(formatCompactCell(daySaved), hideValues, '+')
+                : hasAppointments
+                ? apts.length === 1
+                  ? apts[0].title
+                  : `${apts.length} comp.`
                 : '';
 
-              const primaryTone = isSelected && !isSearching
-                ? 'text-white/85 dark:text-zinc-800'
-                : isSelected && isSearching
+              const primaryTone = isSelected
                 ? 'text-white/85 dark:text-zinc-800'
                 : hasExpenses
                 ? 'text-rose-600 dark:text-rose-400'
                 : hasIncomes
                 ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-cyan-600 dark:text-cyan-400';
+                : hasGoals
+                ? 'text-cyan-600 dark:text-cyan-400'
+                : allAptsDone
+                ? 'text-zinc-400 dark:text-zinc-500'
+                : 'text-indigo-600 dark:text-indigo-400';
 
               return (
                 <button
@@ -721,12 +935,14 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                   type="button"
                   onClick={() => setSelectedDay(day)}
                   aria-label={`Dia ${day} de ${MONTH_NAMES[currentMonth - 1]}.${
+                    hasAppointments ? ` ${apts.length} compromisso${apts.length > 1 ? 's' : ''}.` : ''
+                  }${
                     hasIncomes ? (hideValues ? ' Com entrada.' : ` Entrou ${formatBRL(dayEarned)}.`) : ''
                   }${hasGoals ? (hideValues ? ' Com aporte guardado.' : ` Guardado ${formatBRL(daySaved)}.`) : ''}${
                     hasExpenses ? (hideValues ? ' Com gasto.' : ` Gastou ${formatBRL(daySpent)}.`) : ''
                   }`}
                   aria-pressed={isSelected}
-                  className={`min-h-[52px] sm:min-h-[58px] rounded-xl flex flex-col items-center justify-between py-1.5 px-1 transition-colors duration-150 select-none cursor-pointer relative ${cellStyle}`}
+                  className={`min-h-[54px] sm:min-h-[60px] rounded-2xl flex flex-col items-center justify-between py-1.5 px-1 transition-colors duration-150 select-none cursor-pointer relative ${cellStyle}`}
                 >
                   <span
                     className={`text-xs font-semibold font-display leading-none tabular-nums ${
@@ -746,6 +962,15 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                     {hasAny && (
                       <>
                         <div className="flex items-center justify-center gap-0.5">
+                          {hasAppointments && (
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full relative ${
+                                allAptsDone
+                                  ? "bg-indigo-400/45 dark:bg-indigo-400/35 after:content-[''] after:absolute after:inset-x-[-1.5px] after:top-1/2 after:h-[1.5px] after:bg-indigo-500/80 dark:after:bg-indigo-300/80 after:-rotate-12"
+                                  : 'bg-indigo-500 dark:bg-indigo-400'
+                              }`}
+                            />
+                          )}
                           {hasIncomes && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
                           )}
@@ -757,7 +982,9 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                           )}
                         </div>
                         <span
-                          className={`text-[8px] sm:text-[9px] font-semibold font-display tracking-tight truncate max-w-full leading-none tabular-nums ${primaryTone}`}
+                          className={`text-[8px] sm:text-[9px] font-semibold font-display tracking-tight truncate max-w-full leading-none tabular-nums ${primaryTone} ${
+                            primaryIsAppointment && allAptsDone ? 'line-through opacity-65' : ''
+                          }`}
                         >
                           {primaryLabel}
                         </span>
@@ -774,7 +1001,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
         {isSearching ? (
           <section
             aria-label="Resultados da busca"
-            className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-2xl divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden animate-in fade-in duration-200"
+            className="liquid-glass-card rounded-[26px] divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden animate-in fade-in duration-200"
           >
             <div className="px-4 py-3.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -821,7 +1048,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                     onClick={() => {
                       if (item.day >= 1) setSelectedDay(item.day);
                     }}
-                    className="py-3 hover:bg-zinc-50/60 dark:hover:bg-white/[0.02] -mx-2 px-2 rounded-lg transition flex items-center justify-between gap-3 cursor-pointer"
+                    className="py-3 hover:bg-zinc-50/60 dark:hover:bg-white/[0.03] -mx-2 px-2.5 rounded-2xl transition flex items-center justify-between gap-3 cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
@@ -887,13 +1114,21 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  const cat = (monthData.categories || []).find(
-                                    (c) => c.id === item.rawExpense!.categoryId
-                                  );
-                                  const exp = cat?.expenses?.find(
-                                    (ex) => ex.id === item.rawExpense!.expenseId
-                                  );
-                                  if (cat && exp) onEditExpense(cat, exp);
+                                  const catId = item.rawExpense!.categoryId;
+                                  if (catId === null) {
+                                    const exp = (monthData.directExpenses || []).find(
+                                      (ex) => ex.id === item.rawExpense!.expenseId
+                                    );
+                                    if (exp) onEditExpense(null, exp);
+                                  } else {
+                                    const cat = (monthData.categories || []).find(
+                                      (c) => c.id === catId
+                                    );
+                                    const exp = cat?.expenses?.find(
+                                      (ex) => ex.id === item.rawExpense!.expenseId
+                                    );
+                                    if (cat && exp) onEditExpense(cat, exp);
+                                  }
                                 }}
                                 aria-label="Editar lançamento"
                                 className="p-1.5 rounded-full text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
@@ -969,10 +1204,11 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
             )}
           </section>
         ) : (
-          /* Selected Day Details Card */
+          /* Selected Day Details + Upcoming Appointments Column */
+          <div className="space-y-4">
           <section
             aria-label={`Detalhes de ${selectedDateStr}`}
-            className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-white/[0.07] rounded-2xl divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden"
+            className="liquid-glass-card rounded-[26px] divide-y divide-zinc-200/60 dark:divide-white/[0.06] overflow-hidden"
           >
             {/* Header Row */}
             <div className="p-4 sm:px-5 flex items-center justify-between gap-3">
@@ -1016,25 +1252,132 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
               </div>
             </div>
 
-            {/* Unified Hairline-Divided Transactions OR Empty State */}
-            {unifiedDayEntries.length === 0 ? (
-              <div className="p-6 text-center space-y-2">
-                <div className="flex justify-center">
-                  <PilaMascot
-                    size={48}
-                    mood="nap"
-                    animationsEnabled={animationsEnabled}
-                    interactive
-                    ariaLabel="Pila dormindo em dia sem gastos"
-                  />
+            {/* Day Appointments + Unified Hairline-Divided Transactions OR Empty State */}
+            {selectedDayAppointments.length > 0 && (
+              <div className="px-4 sm:px-5 py-3 space-y-2 bg-indigo-50/40 dark:bg-indigo-950/10">
+                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 block">
+                  Compromissos ({selectedDayAppointments.length})
+                </span>
+                <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05]">
+                  {selectedDayAppointments.map((apt) => (
+                    <div
+                      key={apt.id}
+                      className="py-2 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {onToggleAppointment && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleAppointment(apt.id)}
+                            aria-label={
+                              apt.done
+                                ? `Reabrir compromisso ${apt.title}`
+                                : `Concluir compromisso ${apt.title}`
+                            }
+                            className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition cursor-pointer ${
+                              apt.done
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'border-zinc-300 dark:border-white/20 text-transparent hover:border-indigo-500'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[2.4]" />
+                          </button>
+                        )}
+                        <div className="min-w-0">
+                          <span
+                            className={`text-xs font-medium block truncate ${
+                              apt.done
+                                ? 'line-through text-zinc-400 dark:text-zinc-500'
+                                : 'text-zinc-900 dark:text-zinc-100'
+                            }`}
+                          >
+                            {apt.title}
+                          </span>
+                          {(apt.time || apt.notes) && (
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 truncate">
+                              {apt.time && (
+                                <span className="inline-flex items-center gap-0.5 tabular-nums">
+                                  <Clock className="w-3 h-3" />
+                                  {apt.time}
+                                </span>
+                              )}
+                              {apt.notes && <span className="truncate">{apt.notes}</span>}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {apt.estimatedAmount !== undefined && apt.estimatedAmount > 0 && (
+                          <>
+                            <span className="text-xs font-semibold font-display tabular-nums text-indigo-600 dark:text-indigo-400 mr-0.5">
+                              {maskMoney(formatBRL(apt.estimatedAmount), hideValues)}
+                            </span>
+                            {onLaunchAppointmentExpense && (
+                              <button
+                                type="button"
+                                onClick={() => onLaunchAppointmentExpense(apt)}
+                                aria-label={`Lançar gasto de ${apt.title}`}
+                                className="h-6 px-2 rounded-full bg-emerald-500/12 hover:bg-emerald-500/22 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold transition-colors cursor-pointer mr-0.5"
+                              >
+                                Lançar
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {onUpdateAppointment && (
+                          <button
+                            type="button"
+                            onClick={() => startEditAppointment(apt)}
+                            aria-label={`Editar compromisso ${apt.title}`}
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDeleteAppointment && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingAppointment?.id === apt.id) {
+                                setEditingAppointment(null);
+                                setIsAppointmentModalOpen(false);
+                              }
+                              onDeleteAppointment(apt.id);
+                            }}
+                            aria-label={`Excluir compromisso ${apt.title}`}
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 font-display">
-                  Nenhum lançamento
-                </p>
-                <p className="text-[11px] text-zinc-500 max-w-xs mx-auto">
-                  O Pila está tirando um cochilo porque não houve movimentação no dia {safeSelectedDay}.
-                </p>
               </div>
+            )}
+
+            {unifiedDayEntries.length === 0 ? (
+              selectedDayAppointments.length === 0 ? (
+                <div className="p-4 text-center space-y-1.5">
+                  <div className="flex justify-center">
+                    <PilaMascot
+                      size={40}
+                      mood="nap"
+                      animationsEnabled={animationsEnabled}
+                      interactive
+                      ariaLabel="Pila dormindo em dia sem gastos"
+                    />
+                  </div>
+                  <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 font-display">
+                    Dia {safeSelectedDay} livre por enquanto
+                  </p>
+                  <p className="text-[11px] text-zinc-500 max-w-xs mx-auto">
+                    Use os botões abaixo para registrar movimentações ou agende em Próximos compromissos.
+                  </p>
+                </div>
+              ) : null
             ) : (
               <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05] max-h-80 overflow-y-auto px-4 sm:px-5">
                 {unifiedDayEntries.slice(0, visibleDayEntriesLimit).map((entry) => {
@@ -1059,7 +1402,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                           handleEdit();
                         }
                       }}
-                      className="py-3 -mx-2 px-2 rounded-lg hover:bg-zinc-50/70 dark:hover:bg-white/[0.02] flex items-center justify-between gap-2.5 transition cursor-pointer"
+                      className="py-3 -mx-2 px-2.5 rounded-2xl hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] flex items-center justify-between gap-2.5 transition cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
@@ -1122,7 +1465,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                             onClick={(e) => {
                               e.stopPropagation();
                               onDeleteExpense(
-                                entry.expensePair!.category.id,
+                                entry.expensePair!.category ? entry.expensePair!.category.id : null,
                                 entry.expensePair!.expense.id
                               );
                             }}
@@ -1153,7 +1496,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
               <button
                 type="button"
                 onClick={handleStartAddExpense}
-                className="py-2.5 px-3 rounded-full bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200/80 dark:hover:bg-white/[0.1] active:scale-98 text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="h-10 px-3.5 rounded-full bg-zinc-100 dark:bg-white/[0.07] hover:bg-zinc-200/80 dark:hover:bg-white/[0.11] active:scale-98 text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-rose-500" />
                 <span>Registrar Gasto</span>
@@ -1162,13 +1505,155 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
               <button
                 type="button"
                 onClick={handleStartAddIncome}
-                className="py-2.5 px-3 rounded-full bg-zinc-900 dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-100 active:scale-98 text-xs font-semibold text-white dark:text-zinc-950 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="h-10 px-3.5 rounded-full bg-zinc-900 dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-100 active:scale-98 text-xs font-semibold text-white dark:text-zinc-950 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Registrar Entrada</span>
               </button>
             </div>
           </section>
+
+          {/* Upcoming Appointments Card ("Próximos compromissos") */}
+          <section
+            aria-label="Próximos compromissos"
+            className="rounded-[26px] liquid-glass-card p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 font-display">
+                Próximos compromissos
+              </h2>
+              {(onAddAppointment || onUpdateAppointment) && (
+                <button
+                  type="button"
+                  onClick={openCreateAppointmentModal}
+                  className="px-3.5 py-1.5 rounded-full bg-emerald-500/12 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                >
+                  + Agendar
+                </button>
+              )}
+            </div>
+
+            {upcomingAppointments.length === 0 ? (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 py-1.5">
+                Nenhum compromisso futuro agendado.
+              </p>
+            ) : (
+              <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05]">
+                {upcomingAppointments.map((apt) => {
+                  const [, m, d] = apt.date.split('-');
+                  const dayNum = parseInt(d, 10);
+                  const monthNum = parseInt(m, 10);
+                  const isSameMonth =
+                    monthNum === currentMonth &&
+                    parseInt(apt.date.split('-')[0], 10) === currentYear;
+
+                  return (
+                    <div
+                      key={apt.id}
+                      className="py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {onToggleAppointment && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleAppointment(apt.id)}
+                            aria-label={
+                              apt.done
+                                ? `Reabrir compromisso ${apt.title}`
+                                : `Concluir compromisso ${apt.title}`
+                            }
+                            className={`w-5 h-5 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 ${
+                              apt.done
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'border-zinc-300 dark:border-white/20 text-transparent hover:border-emerald-500'
+                            }`}
+                          >
+                            <Check className="w-3 h-3 stroke-[2.5]" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSameMonth && Number.isFinite(dayNum)) {
+                              setSelectedDay(dayNum);
+                            }
+                          }}
+                          className="text-left min-w-0 cursor-pointer"
+                        >
+                          <span
+                            className={`text-xs font-semibold block truncate ${
+                              apt.done
+                                ? 'line-through text-zinc-400 dark:text-zinc-500'
+                                : 'text-zinc-900 dark:text-zinc-100'
+                            }`}
+                          >
+                            {apt.title}
+                          </span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 tabular-nums">
+                            <span>{apt.date === todayIso ? 'Hoje' : `${d}/${m}`}</span>
+                            {apt.time && <span>· {apt.time}</span>}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {apt.estimatedAmount !== undefined && apt.estimatedAmount > 0 && (
+                          <>
+                            <span
+                              className={`text-xs font-semibold font-display tabular-nums ${
+                                apt.done
+                                  ? 'line-through text-zinc-400 dark:text-zinc-500'
+                                  : 'text-indigo-600 dark:text-indigo-400'
+                              }`}
+                            >
+                              {maskMoney(formatBRL(apt.estimatedAmount), hideValues)}
+                            </span>
+                            {onLaunchAppointmentExpense && (
+                              <button
+                                type="button"
+                                onClick={() => onLaunchAppointmentExpense(apt)}
+                                aria-label={`Lançar gasto de ${apt.title}`}
+                                className="h-6 px-2 rounded-full bg-emerald-500/12 hover:bg-emerald-500/22 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold transition-colors cursor-pointer"
+                              >
+                                Lançar
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {onUpdateAppointment && (
+                          <button
+                            type="button"
+                            onClick={() => startEditAppointment(apt)}
+                            aria-label={`Editar compromisso ${apt.title}`}
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDeleteAppointment && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingAppointment?.id === apt.id) {
+                                setEditingAppointment(null);
+                                setIsAppointmentModalOpen(false);
+                              }
+                              onDeleteAppointment(apt.id);
+                            }}
+                            aria-label={`Excluir compromisso ${apt.title}`}
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+          </div>
         )}
       </div>
 
@@ -1184,7 +1669,7 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                 if (e.target === e.currentTarget) setIsCategoryPickerOpen(false);
               }}
             >
-              <div className="w-full max-w-sm sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] overflow-hidden shadow-2xl animate-modal-sheet max-h-[80vh] flex flex-col">
+              <div className="w-full max-w-sm sm:max-w-md rounded-t-[28px] sm:rounded-[28px] liquid-glass-popover overflow-hidden shadow-2xl animate-modal-sheet max-h-[80vh] flex flex-col">
                 <div className="p-5 pb-3.5 border-b border-zinc-200/60 dark:border-white/[0.06] flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 font-display">
@@ -1204,39 +1689,79 @@ const ExpensesCalendarComponent: React.FC<ExpensesCalendarProps> = ({
                   </button>
                 </div>
 
-                <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05] overflow-y-auto px-5 py-1">
-                  {monthData.categories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        setIsCategoryPickerOpen(false);
-                        onOpenExpenseModal(cat, selectedDateStr);
-                      }}
-                      className="w-full py-3 -mx-2 px-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-white/[0.03] text-left transition flex items-center justify-between group cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-white/[0.05] flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                          <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05] overflow-y-auto px-5 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCategoryPickerOpen(false);
+                      onOpenExpenseModal(null, selectedDateStr);
+                    }}
+                    className="w-full py-3 -mx-2 px-2.5 rounded-2xl hover:bg-zinc-50 dark:hover:bg-white/[0.04] text-left transition flex items-center justify-between group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Wallet className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
+                          Sem categoria
                         </span>
-                        <div className="min-w-0">
-                          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
-                            {cat.name}
-                          </span>
-                          <span className="text-[11px] text-zinc-500 block">
-                            Orçado {maskMoney(formatBRL(cat.budgeted), hideValues)}
-                          </span>
-                        </div>
+                        <span className="text-[11px] text-zinc-500 block">
+                          Lançar direto no saldo ou cartão
+                        </span>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition shrink-0" />
-                    </button>
-                  ))}
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 transition shrink-0" />
+                  </button>
+
+                  {spendingCategories.map((cat) => {
+                    const expenseCount = (cat.expenses || []).length;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setIsCategoryPickerOpen(false);
+                          onOpenExpenseModal(cat, selectedDateStr);
+                        }}
+                        className="w-full py-3 -mx-2 px-2.5 rounded-2xl hover:bg-zinc-50 dark:hover:bg-white/[0.04] text-left transition flex items-center justify-between group cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-white/[0.06] flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
+                            <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
+                              {cat.name}
+                            </span>
+                            <span className="text-[11px] text-zinc-500 block">
+                              {expenseCount === 0
+                                ? 'Sem lançamentos no mês'
+                                : `${expenseCount} ${expenseCount === 1 ? 'lançamento' : 'lançamentos'} no mês`}
+                            </span>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition shrink-0" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
           );
           return typeof document !== 'undefined' ? createPortal(sheetNode, document.body) : sheetNode;
         })()}
+      <AppointmentModal
+        appointment={editingAppointment}
+        defaultDate={selectedDateStr}
+        isOpen={isAppointmentModalOpen}
+        onClose={() => {
+          setIsAppointmentModalOpen(false);
+          setEditingAppointment(null);
+        }}
+        onSave={handleSaveAppointmentModal}
+        onDelete={onDeleteAppointment}
+      />
     </div>
   );
 };

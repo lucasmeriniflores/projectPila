@@ -1,15 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { X, Trash2, AlertTriangle, PiggyBank, Tag } from 'lucide-react';
+import { Trash2, AlertTriangle, PiggyBank, Tag } from 'lucide-react';
 import { Category, CategoryKind } from '../types/finance';
 import { parseBRL } from '../utils/finance';
 import { AVAILABLE_ICON_KEYS, CategoryIcon } from './CategoryIcon';
 import { useAnimatedModal } from '../hooks/useAnimatedModal';
 import { PilaMascot } from './PilaMascot';
 import { computePilaInputDespair } from '../utils/pilaBehavior';
+import { ModalShell } from './ModalShell';
 
 interface CategoryModalProps {
   category?: Category | null;
+  lockedKind?: CategoryKind;
   isOpen: boolean;
   onClose: () => void;
   onSave: (catData: {
@@ -26,6 +27,7 @@ interface CategoryModalProps {
 
 export const CategoryModal: React.FC<CategoryModalProps> = ({
   category,
+  lockedKind,
   isOpen,
   onClose,
   onSave,
@@ -38,8 +40,10 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
   });
 
   const isEditing = !!category;
+  const effectiveLockedKind: CategoryKind | undefined =
+    lockedKind || (category ? (category.kind === 'goal' ? 'goal' : 'budget') : undefined);
 
-  const [kind, setKind] = useState<CategoryKind>('budget');
+  const [kind, setKind] = useState<CategoryKind>(effectiveLockedKind || 'budget');
   const [name, setName] = useState('');
   const [budgetedStr, setBudgetedStr] = useState('');
   const [goalTargetStr, setGoalTargetStr] = useState('');
@@ -49,7 +53,9 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setKind(category?.kind === 'goal' ? 'goal' : 'budget');
+      const nextKind: CategoryKind =
+        lockedKind || (category?.kind === 'goal' ? 'goal' : 'budget');
+      setKind(nextKind);
       setName(category ? category.name : '');
       setBudgetedStr(category ? String(category.budgeted) : '');
       setGoalTargetStr(
@@ -57,11 +63,11 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
           ? String(category.goalTarget)
           : ''
       );
-      setIcon(category ? category.icon : 'tag');
+      setIcon(category ? category.icon : nextKind === 'goal' ? 'piggy-bank' : 'tag');
       setError('');
       setIsConfirmingDelete(false);
     }
-  }, [isOpen, category]);
+  }, [isOpen, category, lockedKind]);
 
   if (!isRendered) return null;
 
@@ -91,7 +97,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
       return;
     }
 
-    const numValue = parseBRL(budgetedStr);
+    const numValue = isGoal ? parseBRL(budgetedStr) : 0;
     if (numValue < 0) {
       setError('O valor não pode ser negativo.');
       return;
@@ -122,49 +128,24 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
     });
   };
 
-  const modalNode = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="category-modal-title"
-      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 dark:bg-black/80 p-0 sm:p-4 ${
-        isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
-      }`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
+  return (
+    <ModalShell
+      isOpen={isOpen}
+      isRendered={isRendered}
+      isClosing={isClosing}
+      onClose={() => handleClose()}
+      titleId="category-modal-title"
+      title={
+        isEditing
+          ? isGoal
+            ? 'Editar Cofrinho'
+            : 'Editar Categoria'
+          : isGoal
+          ? 'Novo Cofrinho'
+          : 'Nova Categoria'
+      }
+      subtitle={isGoal ? 'Meta de reserva mensal' : 'Organize seus gastos por área, sem limites'}
     >
-      <div
-        className={`w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] p-5 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[90vh] overflow-y-auto no-scrollbar ${
-          isClosing ? 'animate-modal-sheet-out' : 'animate-modal-sheet'
-        }`}
-      >
-        <div className="w-10 h-1 bg-zinc-300 dark:bg-zinc-700/60 rounded-full mx-auto sm:hidden -mt-2 mb-3" />
-
-        <div className="flex items-start justify-between pb-3.5 border-b border-zinc-200/60 dark:border-white/[0.06] gap-2">
-          <div className="min-w-0">
-            <h2 id="category-modal-title" className="text-sm font-bold text-zinc-900 dark:text-zinc-100 font-display tracking-tight">
-              {isEditing
-                ? isGoal
-                  ? 'Editar Cofrinho'
-                  : 'Editar Categoria'
-                : isGoal
-                ? 'Novo Cofrinho'
-                : 'Nova Categoria'}
-            </h2>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">
-              {isGoal ? 'Meta de reserva mensal' : 'Limite mensal por área'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleClose()}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         {isConfirmingDelete ? (
           <div className="mt-4 p-4 rounded-2xl bg-rose-50/80 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/30 space-y-3 animate-accordion">
@@ -199,45 +180,47 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
         ) : (
           <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
             {error && (
-              <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
+              <div className="px-3 py-2 rounded-2xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
                 {error}
               </div>
             )}
 
-            <div
-              role="tablist"
-              aria-label="Tipo da categoria"
-              className="grid grid-cols-2 gap-1 p-1 rounded-full bg-zinc-100 dark:bg-[#09090c]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!isGoal}
-                onClick={() => handleSelectKind('budget')}
-                className={`py-1.5 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                  !isGoal
-                    ? 'bg-white dark:bg-[#1a1a20] text-zinc-900 dark:text-white shadow-2xs'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
-                }`}
+            {!effectiveLockedKind && (
+              <div
+                role="tablist"
+                aria-label="Tipo da categoria"
+                className="grid grid-cols-2 gap-1 p-1 rounded-full bg-zinc-900/[0.05] dark:bg-white/[0.05] border border-zinc-200/50 dark:border-white/[0.08]"
               >
-                <Tag className="w-3.5 h-3.5" />
-                <span>Gastos</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={isGoal}
-                onClick={() => handleSelectKind('goal')}
-                className={`py-1.5 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                  isGoal
-                    ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
-                }`}
-              >
-                <PiggyBank className="w-3.5 h-3.5" />
-                <span>Cofrinho / Meta</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!isGoal}
+                  onClick={() => handleSelectKind('budget')}
+                  className={`py-1.5 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    !isGoal
+                      ? 'bg-white/90 dark:bg-white/15 text-zinc-900 dark:text-white shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+                  }`}
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>Gastos</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isGoal}
+                  onClick={() => handleSelectKind('goal')}
+                  className={`py-1.5 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    isGoal
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+                  }`}
+                >
+                  <PiggyBank className="w-3.5 h-3.5" />
+                  <span>Cofrinho / Meta</span>
+                </button>
+              </div>
+            )}
 
             {isGoal && (
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-0.5 leading-snug">
@@ -252,7 +235,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
               <input
                 id="cat-name"
                 type="text"
-                placeholder={isGoal ? 'Ex: Reserva, Viagem, Moto...' : 'Ex: Assinaturas, Mercado, Rolês...'}
+                placeholder={isGoal ? 'Ex: Reserva, Viagem, Moto...' : 'Ex: Comida, Mercado, Pets, Assinaturas...'}
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);
@@ -260,69 +243,71 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
                 }}
                 required
                 autoFocus
-                className="w-full px-3.5 h-11 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition"
+                className="w-full px-4 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition"
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
-                <label htmlFor="cat-budget" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                  {isGoal ? 'Meta mensal de aporte' : 'Valor orçado'}
-                </label>
-                {inputReaction.level > 0 && (
-                  <span
-                    className={`text-[10px] font-bold font-display transition-colors ${
-                      inputReaction.polarity === 'joy'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : inputReaction.level >= 4
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : inputReaction.level === 3
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-zinc-500 dark:text-zinc-400'
-                    }`}
-                  >
-                    {inputReaction.label}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="relative flex-1 min-w-0">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs font-semibold font-display">
-                    R$
-                  </span>
-                  <input
-                    id="cat-budget"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={budgetedStr}
-                    onChange={(e) => {
-                      setBudgetedStr(e.target.value);
-                      setError('');
-                    }}
-                    className="w-full pl-10 pr-3.5 h-11 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-base font-bold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition font-display tabular-nums"
-                  />
+            {isGoal && (
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
+                  <label htmlFor="cat-budget" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    Meta mensal de aporte
+                  </label>
+                  {inputReaction.level > 0 && (
+                    <span
+                      className={`text-[10px] font-bold font-display transition-colors ${
+                        inputReaction.polarity === 'joy'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : inputReaction.level >= 4
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : inputReaction.level === 3
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {inputReaction.label}
+                    </span>
+                  )}
                 </div>
-                <div className="shrink-0 flex items-center justify-center">
-                  <PilaMascot
-                    size={42}
-                    mood={
-                      inputReaction.level === 0
-                        ? 'curious'
-                        : inputReaction.polarity === 'joy'
-                        ? 'happy'
-                        : 'normal'
-                    }
-                    despairLevel={inputReaction.level}
-                    despairIntensity={inputReaction.intensity}
-                    reactionPolarity={inputReaction.polarity}
-                    lookTarget={{ x: -3.4, y: 0.3 }}
-                    animationsEnabled={animationsEnabled}
-                    ariaLabel={`Pila reagindo ao valor: ${inputReaction.label}`}
-                  />
+                <div className="flex items-center gap-3">
+                  <div className="relative flex-1 min-w-0">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs font-semibold font-display">
+                      R$
+                    </span>
+                    <input
+                      id="cat-budget"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      value={budgetedStr}
+                      onChange={(e) => {
+                        setBudgetedStr(e.target.value);
+                        setError('');
+                      }}
+                      className="w-full pl-10 pr-3.5 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-base font-bold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition font-display tabular-nums"
+                    />
+                  </div>
+                  <div className="shrink-0 flex items-center justify-center">
+                    <PilaMascot
+                      size={42}
+                      mood={
+                        inputReaction.level === 0
+                          ? 'curious'
+                          : inputReaction.polarity === 'joy'
+                          ? 'happy'
+                          : 'normal'
+                      }
+                      despairLevel={inputReaction.level}
+                      despairIntensity={inputReaction.intensity}
+                      reactionPolarity={inputReaction.polarity}
+                      lookTarget={{ x: -3.4, y: 0.3 }}
+                      animationsEnabled={animationsEnabled}
+                      ariaLabel={`Pila reagindo ao valor: ${inputReaction.label}`}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {isGoal && (
               <div>
@@ -343,7 +328,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
                       setGoalTargetStr(e.target.value);
                       setError('');
                     }}
-                    className="w-full pl-10 pr-3.5 h-11 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-sm font-semibold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition font-display tabular-nums"
+                    className="w-full pl-10 pr-3.5 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition font-display tabular-nums"
                   />
                 </div>
               </div>
@@ -353,7 +338,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
               <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5">
                 Ícone
               </label>
-              <div className="grid grid-cols-7 sm:grid-cols-8 gap-1.5 p-2 bg-zinc-50 dark:bg-[#09090c] rounded-2xl max-h-36 overflow-y-auto no-scrollbar">
+              <div className="grid grid-cols-7 sm:grid-cols-8 gap-1.5 p-2 bg-white/60 dark:bg-white/[0.04] border border-zinc-200/60 dark:border-white/[0.08] rounded-2xl max-h-36 overflow-y-auto no-scrollbar">
                 {AVAILABLE_ICON_KEYS.map((key) => {
                   const isSelected = icon === key;
                   return (
@@ -390,7 +375,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
 
               <button
                 type="submit"
-                className="flex-1 py-3 px-4 rounded-full font-semibold text-xs transition active:scale-98 cursor-pointer bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950"
+                className="flex-1 py-3 px-4 rounded-full font-semibold text-xs transition active:scale-98 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"
               >
                 {isEditing
                   ? 'Salvar Alterações'
@@ -401,12 +386,6 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </ModalShell>
   );
-
-  if (typeof document !== 'undefined') {
-    return createPortal(modalNode, document.body);
-  }
-  return modalNode;
 };

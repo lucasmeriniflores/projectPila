@@ -9,10 +9,13 @@ import {
   Repeat,
   Layers,
   PiggyBank,
+  CreditCard as CreditCardIcon,
+  Wallet,
 } from 'lucide-react';
 import {
   Category,
   CategoryKind,
+  CreditCard,
   Expense,
   ExpenseKind,
   MonthData,
@@ -25,16 +28,21 @@ import {
   getExpenseSignedAmount,
   getSmartDefaultDateForMonth,
   getFrequentDescriptionsForCategory,
+  MONTH_NAMES,
 } from '../utils/finance';
+import { computeInvoiceMonthKey, parseMonthKeyParts } from '../utils/creditCards';
 import { maskMoney } from '../utils/privacy';
 import { CategoryIcon } from './CategoryIcon';
 import { useAnimatedModal } from '../hooks/useAnimatedModal';
+import { useHorizontalDragScroll } from '../hooks/useHorizontalDragScroll';
 import { PilaMascot } from './PilaMascot';
 import { computePilaInputDespair } from '../utils/pilaBehavior';
 
 interface ExpenseModalProps {
   category: Category | null;
   categories?: Category[];
+  directExpenses?: Expense[];
+  creditCards?: CreditCard[];
   allMonths?: Record<string, MonthData>;
   recurringTemplates?: RecurringTemplate[];
   currentMonth?: number;
@@ -44,48 +52,57 @@ interface ExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddExpense: (
-    categoryId: string,
+    categoryId: string | null,
     amount: number,
     description?: string,
     date?: string,
-    kind?: ExpenseKind
+    kind?: ExpenseKind,
+    cardId?: string
   ) => void;
   onUpdateExpense?: (
-    originalCategoryId: string,
+    originalCategoryId: string | null,
     expenseId: string,
     updates: {
-      categoryId: string;
+      categoryId: string | null;
       amount: number;
       description?: string;
       date: string;
       kind: ExpenseKind;
       isRecurring?: boolean;
+      cardId?: string | null;
     }
   ) => void;
   onAddInstallments?: (options: {
-    baseCategory: Category;
+    baseCategory: Category | null;
     enteredAmount: number;
     isTotalAmount: boolean;
     installmentsCount: number;
     startDateStr: string;
     description?: string;
     kind: ExpenseKind;
+    cardId?: string;
+    closingDay?: number;
   }) => void;
   onAddRecurringExpense?: (tpl: {
     name: string;
     amount: number;
-    categoryName: string;
-    categoryIcon: string;
+    categoryName?: string;
+    categoryIcon?: string;
     categoryKind?: CategoryKind;
     goalTarget?: number;
+    cardId?: string;
+    isSubscription?: boolean;
     dayOfMonth: number;
     startMonth: number;
     startYear: number;
   }) => void;
-  onDeleteExpense: (categoryId: string, expenseId: string) => void;
+  onDeleteExpense: (categoryId: string | null, expenseId: string) => void;
   onOpenCreateCategory?: () => void;
   defaultDate?: string;
   defaultKind?: ExpenseKind;
+  defaultCardId?: string;
+  defaultAmount?: number;
+  defaultDescription?: string;
   hideValues?: boolean;
   monthlyIncome?: number;
   animationsEnabled?: boolean;
@@ -98,6 +115,8 @@ const FALLBACK_GOAL_TAGS = ['Aporte mensal', 'Reserva extra', 'Economia'];
 export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   category,
   categories = [],
+  directExpenses = [],
+  creditCards = [],
   allMonths,
   recurringTemplates = [],
   currentMonth,
@@ -114,6 +133,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   onOpenCreateCategory,
   defaultDate,
   defaultKind = 'expense',
+  defaultCardId = '',
+  defaultAmount,
+  defaultDescription = '',
   hideValues = false,
   monthlyIncome = 0,
   animationsEnabled = true,
@@ -124,6 +146,15 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   });
 
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const { isDragging: isDraggingCategories, dragScrollProps: categoryScrollProps } =
+    useHorizontalDragScroll<HTMLDivElement>();
+  const { isDragging: isDraggingTags, dragScrollProps: tagScrollProps } =
+    useHorizontalDragScroll<HTMLDivElement>();
+
+  const activeCards = useMemo(
+    () => creditCards.filter((c) => !c.archived),
+    [creditCards]
+  );
 
   const smartDefaultDate = useMemo(() => {
     const now = new Date();
@@ -133,9 +164,10 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   }, [currentMonth, currentYear]);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+  const [selectedCardId, setSelectedCardId] = useState<string>('');
   const [localEditing, setLocalEditing] = useState<{
     expense: Expense;
-    originalCategoryId: string;
+    originalCategoryId: string | null;
   } | null>(null);
   const [kind, setKind] = useState<ExpenseKind>(defaultKind);
   const [amountStr, setAmountStr] = useState('');
@@ -168,7 +200,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
     if (!justOpened && !editingTargetChanged) return;
 
-    const targetCatId = category?.id || categories[0]?.id || '';
+    const targetCatId = category?.id || '';
     setSelectedCategoryId(targetCatId);
     setError('');
     setSuccessMsg('');
@@ -176,7 +208,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     setInstallmentsCount(2);
     setIsTotalInstallmentAmount(true);
 
-    if (editingExpense && category) {
+    if (editingExpense) {
       const hasActiveRecurring = Boolean(
         editingExpense.recurringTemplateId &&
           (recurringTemplates.length === 0 ||
@@ -184,10 +216,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               (t) => t.id === editingExpense.recurringTemplateId && t.active
             ))
       );
-      setLocalEditing({ expense: editingExpense, originalCategoryId: category.id });
+      setLocalEditing({
+        expense: editingExpense,
+        originalCategoryId: category ? category.id : null,
+      });
       setKind(editingExpense.kind === 'refund' ? 'refund' : 'expense');
       setAmountStr(String(editingExpense.amount));
       setDescription(editingExpense.description || '');
+      setSelectedCardId(editingExpense.cardId || '');
       setDate(
         editingExpense.date
           ? editingExpense.date.split('T')[0]
@@ -198,141 +234,85 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       setLocalEditing(null);
       setKind(defaultKind);
       setDate(defaultDate || smartDefaultDate);
-      setAmountStr('');
-      setDescription('');
+      setSelectedCardId(defaultCardId || '');
+      setAmountStr(defaultAmount && defaultAmount > 0 ? String(defaultAmount) : '');
+      setDescription(defaultDescription || '');
     }
 
     setTimeout(() => {
       amountInputRef.current?.focus();
     }, 90);
-  }, [isOpen, defaultDate, defaultKind, smartDefaultDate, category, categories, editingExpense]);
+  }, [
+    isOpen,
+    defaultDate,
+    defaultKind,
+    defaultCardId,
+    defaultAmount,
+    defaultDescription,
+    smartDefaultDate,
+    category,
+    editingExpense,
+    recurringTemplates,
+  ]);
+
+  const selectableCategories = useMemo(
+    () => categories.filter((c) => c.kind !== 'goal'),
+    [categories]
+  );
 
   const activeCategory: Category | null = useMemo(() => {
-    if (selectedCategoryId && categories.length > 0) {
+    if (!selectedCategoryId) return null;
+    if (categories.length > 0) {
       const found = categories.find((c) => c.id === selectedCategoryId);
       if (found) return found;
     }
-    if (category) {
-      const liveFromList = categories.find((c) => c.id === category.id);
-      return liveFromList || category;
+    if (category && category.id === selectedCategoryId) {
+      return category;
     }
-    return categories[0] || null;
+    return null;
   }, [selectedCategoryId, categories, category]);
 
+  const selectedCard: CreditCard | null = useMemo(() => {
+    if (!selectedCardId) return null;
+    return activeCards.find((c) => c.id === selectedCardId) || null;
+  }, [selectedCardId, activeCards]);
+
+  const targetInvoiceLabel = useMemo(() => {
+    if (!selectedCard || kind === 'refund') return null;
+    const invoiceKey = computeInvoiceMonthKey(date || smartDefaultDate, selectedCard.closingDay);
+    const { month, year } = parseMonthKeyParts(invoiceKey);
+    return `Fatura ${MONTH_NAMES[month - 1]?.slice(0, 3) || month}/${String(year).slice(-2)}`;
+  }, [selectedCard, date, smartDefaultDate, kind]);
+
   const frequentTags = useMemo(() => {
-    if (!activeCategory) return [];
+    if (kind === 'refund') return FALLBACK_REFUND_TAGS;
+    if (!activeCategory) return FALLBACK_EXPENSE_TAGS;
     const learned = allMonths
       ? getFrequentDescriptionsForCategory(activeCategory.name, allMonths, 4)
       : [];
     const isGoalCat = activeCategory.kind === 'goal';
-    if (learned.length > 0 && kind !== 'refund') return learned;
-    if (kind === 'refund') return FALLBACK_REFUND_TAGS;
+    if (learned.length > 0) return learned;
     return isGoalCat ? FALLBACK_GOAL_TAGS : FALLBACK_EXPENSE_TAGS;
   }, [activeCategory, allMonths, kind]);
 
-  const showCategoryPicker =
-    (allowCategorySelection || !category || !!localEditing) && categories.length > 1;
-
   if (!isRendered) return null;
 
-  if (!activeCategory) {
-    const emptyNode = (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="expense-modal-empty-title"
-        className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/65 dark:bg-black/80 p-0 sm:p-4 ${
-          isClosing ? 'animate-modal-backdrop-out' : 'animate-modal-backdrop'
-        }`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) handleClose();
-        }}
-      >
-        <div
-          className={`w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] p-5 shadow-2xl text-zinc-900 dark:text-zinc-100 ${
-            isClosing ? 'animate-modal-sheet-out' : 'animate-modal-sheet'
-          }`}
-        >
-          <div className="w-10 h-1 bg-zinc-300 dark:bg-zinc-700/60 rounded-full mx-auto sm:hidden -mt-2 mb-3" />
-          <div className="flex items-center justify-between pb-3 border-b border-zinc-200/60 dark:border-white/[0.06]">
-            <h2
-              id="expense-modal-empty-title"
-              className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 font-display"
-            >
-              Registrar Lançamento
-            </h2>
-            <button
-              type="button"
-              onClick={() => handleClose()}
-              aria-label="Fechar"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="py-6 text-center space-y-3">
-            <div className="flex justify-center">
-              <PilaMascot
-                size={48}
-                mood="empty"
-                animationsEnabled={animationsEnabled}
-                interactive
-                ariaLabel="Pila esperando você criar uma categoria"
-              />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 font-display">
-                Nenhuma categoria neste mês
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mx-auto">
-                Crie sua primeira categoria para começar a registrar gastos ou aportes.
-              </p>
-            </div>
-            <div className="pt-2 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleClose()}
-                className="flex-1 py-2.5 px-3 rounded-full bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] text-zinc-700 dark:text-zinc-300 text-xs font-semibold transition cursor-pointer"
-              >
-                Fechar
-              </button>
-              {onOpenCreateCategory && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleClose(() => onOpenCreateCategory());
-                  }}
-                  className="flex-1 py-2.5 px-3 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Criar Categoria</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-    return typeof document !== 'undefined' ? createPortal(emptyNode, document.body) : emptyNode;
-  }
-
-  const isGoalCategory = activeCategory.kind === 'goal';
+  const isGoalCategory = activeCategory?.kind === 'goal';
   const isRefundMode = kind === 'refund';
   const isEditing = !!localEditing;
-  const currentSpent = (activeCategory.expenses || []).reduce(
-    (acc, e) => acc + getExpenseSignedAmount(e),
-    0
-  );
-  const remaining = activeCategory.budgeted - currentSpent;
+
+  const displayedExpenses = activeCategory ? activeCategory.expenses || [] : directExpenses;
+  const currentSpent = displayedExpenses.reduce((acc, e) => acc + getExpenseSignedAmount(e), 0);
+  const remaining = activeCategory ? activeCategory.budgeted - currentSpent : 0;
 
   const parsedPreviewAmount = parseBRL(amountStr);
   const inputReaction = computePilaInputDespair(parsedPreviewAmount, {
     kind,
-    isGoalCategory,
-    categoryRemaining: remaining,
+    isGoalCategory: Boolean(isGoalCategory),
+    categoryRemaining: activeCategory ? remaining : Math.max(0, monthlyIncome),
     monthlyIncome,
   });
+
   const installmentPreviewEach =
     installmentsCount >= 2 && parsedPreviewAmount > 0
       ? isTotalInstallmentAmount
@@ -347,6 +327,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       : 0;
 
   const dayOfSelectedDate = parseInt((date || smartDefaultDate).split('-')[2] || '1', 10) || 1;
+  const showCategoryPicker =
+    !isGoalCategory && (allowCategorySelection || !category || !!localEditing);
 
   const startInlineEdit = (exp: Expense) => {
     const hasActiveRecurring = Boolean(
@@ -354,10 +336,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         (recurringTemplates.length === 0 ||
           recurringTemplates.some((t) => t.id === exp.recurringTemplateId && t.active))
     );
-    setLocalEditing({ expense: exp, originalCategoryId: activeCategory.id });
+    setLocalEditing({
+      expense: exp,
+      originalCategoryId: activeCategory ? activeCategory.id : null,
+    });
     setKind(exp.kind === 'refund' ? 'refund' : 'expense');
     setAmountStr(String(exp.amount));
     setDescription(exp.description || '');
+    setSelectedCardId(exp.cardId || '');
     setDate(exp.date ? exp.date.split('T')[0] : smartDefaultDate);
     setRepeatMode(hasActiveRecurring ? 'recurring' : 'none');
     setError('');
@@ -370,6 +356,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     setKind(defaultKind);
     setAmountStr('');
     setDescription('');
+    setSelectedCardId(defaultCardId || '');
     setDate(defaultDate || smartDefaultDate);
     setRepeatMode('none');
     setError('');
@@ -384,14 +371,17 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       return;
     }
 
+    const effectiveCardId = !isGoalCategory && selectedCard ? selectedCard.id : undefined;
+
     if (isEditing && localEditing && onUpdateExpense) {
       onUpdateExpense(localEditing.originalCategoryId, localEditing.expense.id, {
-        categoryId: activeCategory.id,
+        categoryId: activeCategory ? activeCategory.id : null,
         amount: parsedAmount,
         description: description.trim() || undefined,
         date: date || smartDefaultDate,
         kind,
         isRecurring: kind !== 'refund' && repeatMode === 'recurring',
+        cardId: effectiveCardId || null,
       });
       setLocalEditing(null);
       setRepeatMode('none');
@@ -415,6 +405,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         startDateStr: date || smartDefaultDate,
         description: description.trim() || undefined,
         kind,
+        ...(effectiveCardId ? { cardId: effectiveCardId, closingDay: selectedCard?.closingDay } : {}),
       });
       if (closeAfter) {
         handleClose();
@@ -431,12 +422,18 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     if (repeatMode === 'recurring' && onAddRecurringExpense && !isRefundMode) {
       const [yStr, mStr, dStr] = (date || smartDefaultDate).split('-');
       onAddRecurringExpense({
-        name: description.trim() || activeCategory.name,
+        name: description.trim() || activeCategory?.name || 'Assinatura / Conta fixa',
         amount: parsedAmount,
-        categoryName: activeCategory.name,
-        categoryIcon: activeCategory.icon,
-        categoryKind: activeCategory.kind,
-        goalTarget: activeCategory.goalTarget,
+        ...(activeCategory
+          ? {
+              categoryName: activeCategory.name,
+              categoryIcon: activeCategory.icon,
+              categoryKind: activeCategory.kind,
+              goalTarget: activeCategory.goalTarget,
+            }
+          : {}),
+        ...(effectiveCardId ? { cardId: effectiveCardId } : {}),
+        isSubscription: Boolean(effectiveCardId) || !activeCategory,
         dayOfMonth: parseInt(dStr, 10) || 1,
         startMonth: parseInt(mStr, 10) || currentMonth || new Date().getMonth() + 1,
         startYear: parseInt(yStr, 10) || currentYear || new Date().getFullYear(),
@@ -447,18 +444,19 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         setAmountStr('');
         setDescription('');
         setRepeatMode('none');
-        setSuccessMsg('Gasto fixo salvo!');
+        setSuccessMsg('Recorrência salva!');
         setTimeout(() => setSuccessMsg(''), 2400);
       }
       return;
     }
 
     onAddExpense(
-      activeCategory.id,
+      activeCategory ? activeCategory.id : null,
       parsedAmount,
       description.trim() || undefined,
       date || smartDefaultDate,
-      kind
+      kind,
+      effectiveCardId
     );
 
     if (closeAfter) {
@@ -468,7 +466,11 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       setDescription('');
       setDate(defaultDate || smartDefaultDate);
       setError('');
-      setSuccessMsg(`${formatBRL(parsedAmount)} salvo em ${activeCategory.name}`);
+      setSuccessMsg(
+        activeCategory
+          ? `${formatBRL(parsedAmount)} salvo em ${activeCategory.name}`
+          : `${formatBRL(parsedAmount)} lançado!`
+      );
       setTimeout(() => setSuccessMsg(''), 2200);
       amountInputRef.current?.focus();
     }
@@ -487,7 +489,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       : 'Registrar Aporte'
     : isRefundMode
     ? 'Registrar Reembolso'
-    : 'Registrar Gasto';
+    : 'Lançar Gasto';
 
   const modalNode = (
     <div
@@ -502,7 +504,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       }}
     >
       <div
-        className={`w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#0e0e11] border border-zinc-200 dark:border-white/[0.08] p-5 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[92vh] overflow-y-auto no-scrollbar ${
+        className={`w-full max-w-md rounded-t-[28px] sm:rounded-[28px] liquid-glass-popover p-5 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[92vh] overflow-y-auto no-scrollbar ${
           isClosing ? 'animate-modal-sheet-out' : 'animate-modal-sheet'
         }`}
       >
@@ -518,28 +520,38 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               {modalTitle}
             </h2>
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 mt-0.5 truncate">
-              {isGoalCategory ? (
-                <PiggyBank className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300 shrink-0" />
+              {activeCategory ? (
+                <>
+                  {isGoalCategory ? (
+                    <PiggyBank className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  ) : (
+                    <CategoryIcon name={activeCategory.icon} className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    <strong className="font-medium text-zinc-800 dark:text-zinc-200">
+                      {activeCategory.name}
+                    </strong>
+                    {' · '}
+                    {isGoalCategory ? (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                        Guardado {maskMoney(formatBRL(Math.max(0, currentSpent)), hideValues)}
+                      </span>
+                    ) : (
+                      <span className="font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
+                        Gasto no mês {maskMoney(formatBRL(Math.max(0, currentSpent)), hideValues)}
+                      </span>
+                    )}
+                  </span>
+                </>
               ) : (
-                <CategoryIcon name={activeCategory.icon} className="w-3.5 h-3.5 shrink-0" />
+                <>
+                  <Wallet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    Lançamento direto ·{' '}
+                    {selectedCard ? targetInvoiceLabel || selectedCard.name : 'Saldo do mês'}
+                  </span>
+                </>
               )}
-              <span className="truncate">
-                <strong className="font-medium text-zinc-800 dark:text-zinc-200">{activeCategory.name}</strong>
-                {' · '}
-                {isGoalCategory ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
-                    Guardado {maskMoney(formatBRL(Math.max(0, currentSpent)), hideValues)}
-                  </span>
-                ) : (
-                  <span
-                    className={`font-medium tabular-nums ${
-                      remaining < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    Resta {maskMoney(formatBRL(remaining), hideValues)}
-                  </span>
-                )}
-              </span>
             </p>
           </div>
           <button
@@ -552,16 +564,50 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           </button>
         </div>
 
-        {/* Category Picker Chips */}
+        {/* Optional Category Picker Chips ("Sem categoria" + user categories) */}
         {showCategoryPicker && (
-          <div className="mt-3.5">
+          <div className="mt-3.5 space-y-1.5">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                Categoria (opcional)
+              </span>
+              {onOpenCreateCategory && (
+                <button
+                  type="button"
+                  onClick={() => handleClose(() => onOpenCreateCategory())}
+                  className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  + Nova categoria
+                </button>
+              )}
+            </div>
             <div
+              {...categoryScrollProps}
               role="radiogroup"
-              aria-label="Selecionar categoria para o lançamento"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+              aria-label="Selecionar categoria opcional para o lançamento"
+              className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 px-5 -mx-5 scroll-px-5 touch-pan-x select-none ${
+                isDraggingCategories ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
             >
-              {categories.map((cat) => {
-                const isSelected = cat.id === activeCategory.id;
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!selectedCategoryId}
+                onClick={() => {
+                  setSelectedCategoryId('');
+                  setError('');
+                }}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium transition cursor-pointer shrink-0 inline-flex items-center gap-1.5 active:scale-97 ${
+                  !selectedCategoryId
+                    ? 'bg-emerald-600 text-white font-semibold'
+                    : 'bg-zinc-100 dark:bg-white/[0.03] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-white/[0.07]'
+                }`}
+              >
+                <span className="whitespace-nowrap">Sem categoria</span>
+              </button>
+
+              {selectableCategories.map((cat) => {
+                const isSelected = cat.id === activeCategory?.id;
                 return (
                   <button
                     key={cat.id}
@@ -570,15 +616,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     aria-checked={isSelected}
                     onClick={() => {
                       setSelectedCategoryId(cat.id);
-                      if (cat.kind === 'goal' && repeatMode === 'installments') {
-                        setRepeatMode('none');
-                      }
                       setError('');
                     }}
                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition cursor-pointer shrink-0 inline-flex items-center gap-1.5 active:scale-97 ${
                       isSelected
                         ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 font-semibold'
-                        : 'bg-zinc-100 dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-white/[0.1]'
+                        : 'bg-zinc-100 dark:bg-white/[0.03] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-white/[0.07]'
                     }`}
                   >
                     <CategoryIcon name={cat.icon} className="w-3.5 h-3.5 shrink-0" />
@@ -593,8 +636,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         {/* Mode Selector */}
         <div
           role="tablist"
-          aria-label="Tipo de lançamento na categoria"
-          className="mt-3.5 grid grid-cols-2 gap-1 p-1 rounded-full bg-zinc-100 dark:bg-[#09090c]"
+          aria-label="Tipo de lançamento"
+          className="mt-3.5 grid grid-cols-2 gap-1 p-1 rounded-full bg-zinc-900/[0.05] dark:bg-white/[0.025] border border-zinc-200/50 dark:border-white/[0.06]"
         >
           <button
             type="button"
@@ -606,7 +649,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             }}
             className={`py-1.5 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1 ${
               !isRefundMode
-                ? 'bg-white dark:bg-[#1a1a20] text-zinc-900 dark:text-white shadow-2xs'
+                ? 'bg-white/90 dark:bg-white/15 text-zinc-900 dark:text-white shadow-2xs'
                 : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
             }`}
           >
@@ -623,7 +666,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             }}
             className={`py-1.5 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
               isRefundMode
-                ? 'bg-white dark:bg-[#1a1a20] text-zinc-900 dark:text-white shadow-2xs'
+                ? 'bg-white/90 dark:bg-white/15 text-zinc-900 dark:text-white shadow-2xs'
                 : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
             }`}
           >
@@ -633,7 +676,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         </div>
 
         {isEditing && (
-          <div className="mt-3 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+          <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
             <span className="font-medium truncate">Editando lançamento</span>
             <button
               type="button"
@@ -646,7 +689,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         )}
 
         {successMsg && (
-          <div className="mt-3 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-1.5 animate-in fade-in duration-200">
+          <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-1.5 animate-in fade-in duration-200">
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{successMsg}</span>
           </div>
@@ -654,7 +697,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           {error && (
-            <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
+            <div className="px-3.5 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
               {error}
             </div>
           )}
@@ -708,10 +751,10 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     setError('');
                   }}
                   required
-                  className={`w-full pl-10 pr-3.5 h-12 rounded-xl bg-zinc-50 dark:bg-[#09090c] border text-lg font-bold text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none transition font-display tabular-nums ${
+                  className={`w-full pl-10 pr-3.5 h-12 rounded-2xl bg-white/70 dark:bg-white/[0.05] border text-lg font-bold text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none transition font-display tabular-nums ${
                     inputReaction.polarity === 'despair' && inputReaction.level >= 4
                       ? 'border-rose-400 dark:border-rose-500/60 focus:border-rose-500'
-                      : 'border-zinc-200 dark:border-white/[0.08] focus:border-zinc-900 dark:focus:border-white'
+                      : 'border-zinc-200/75 dark:border-white/[0.1] focus:border-emerald-500'
                   }`}
                 />
               </div>
@@ -759,19 +802,24 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               }
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3.5 h-10 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition"
+              className="w-full px-3.5 h-10 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition"
             />
             {frequentTags.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div
+                {...tagScrollProps}
+                className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 px-5 -mx-5 scroll-px-5 touch-pan-x select-none ${
+                  isDraggingTags ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+              >
                 {frequentTags.map((tag) => (
                   <button
                     key={tag}
                     type="button"
                     onClick={() => setDescription(tag)}
-                    className={`text-[11px] px-2.5 py-1 rounded-full transition cursor-pointer active:scale-95 select-none ${
+                    className={`text-[11px] px-2.5 py-1 rounded-full transition cursor-pointer shrink-0 whitespace-nowrap active:scale-95 select-none ${
                       description === tag
                         ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 font-semibold'
-                        : 'bg-zinc-100 dark:bg-white/[0.05] text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                        : 'bg-zinc-100 dark:bg-white/[0.03] text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                     }`}
                   >
                     + {tag}
@@ -781,22 +829,60 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             )}
           </div>
 
-          {/* Date */}
-          <div>
-            <label
-              htmlFor="expense-date"
-              className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5"
-            >
-              Data
-            </label>
-            <input
-              id="expense-date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3.5 h-10 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-zinc-900 dark:focus:border-white transition font-display"
-            />
+          {/* Date + Payment Method Row */}
+          <div className={`grid gap-3 ${!isGoalCategory && activeCards.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            <div>
+              <label
+                htmlFor="expense-date"
+                className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5"
+              >
+                Data
+              </label>
+              <input
+                id="expense-date"
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full px-3 h-10 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-xs sm:text-sm text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-emerald-500 transition font-display"
+              />
+            </div>
+
+            {!isGoalCategory && activeCards.length > 0 && (
+              <div>
+                <label
+                  htmlFor="expense-card"
+                  className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5"
+                >
+                  Pagamento
+                </label>
+                <div className="relative flex items-center h-10 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] px-3 focus-within:border-emerald-500">
+                  <CreditCardIcon className="w-3.5 h-3.5 text-zinc-400 mr-1.5 shrink-0" />
+                  <select
+                    id="expense-card"
+                    value={selectedCardId}
+                    onChange={(e) => setSelectedCardId(e.target.value)}
+                    className="w-full bg-transparent text-xs font-medium text-zinc-900 dark:text-zinc-100 focus:outline-none cursor-pointer truncate"
+                  >
+                    <option value="" className="bg-white dark:bg-[#101013]">
+                      Saldo / Pix
+                    </option>
+                    {activeCards.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-white dark:bg-[#101013]">
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
+
+          {selectedCard && targetInvoiceLabel && (
+            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 px-0.5 tabular-nums">
+              Entra na {targetInvoiceLabel} do {selectedCard.name} (fecha dia{' '}
+              {selectedCard.closingDay}).
+            </p>
+          )}
 
           {/* Repeat / Installments Pills */}
           {!isRefundMode && (onAddInstallments || onAddRecurringExpense || isEditing) && (
@@ -831,13 +917,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     }`}
                   >
                     <Repeat className="w-3.5 h-3.5" />
-                    <span>{isGoalCategory ? 'Aporte fixo mensal' : 'Fixo mensal'}</span>
+                    <span>{isGoalCategory ? 'Aporte fixo mensal' : 'Assinatura / Fixo mensal'}</span>
                   </button>
                 )}
               </div>
 
               {!isEditing && repeatMode === 'installments' && (
-                <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-[#09090c] border border-zinc-200/80 dark:border-white/[0.07] space-y-2.5 animate-accordion">
+                <div className="p-3.5 rounded-2xl bg-white/60 dark:bg-white/[0.04] border border-zinc-200/70 dark:border-white/[0.08] space-y-2.5 animate-accordion">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
                       Número de parcelas
@@ -846,7 +932,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setInstallmentsCount((c) => Math.max(2, c - 1))}
-                        className="w-7 h-7 rounded-full bg-white dark:bg-[#16161a] border border-zinc-200 dark:border-white/10 text-xs font-bold cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-white/80 dark:bg-white/[0.08] border border-zinc-200/70 dark:border-white/10 text-xs font-bold cursor-pointer"
                       >
                         -
                       </button>
@@ -856,7 +942,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setInstallmentsCount((c) => Math.min(36, c + 1))}
-                        className="w-7 h-7 rounded-full bg-white dark:bg-[#16161a] border border-zinc-200 dark:border-white/10 text-xs font-bold cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-white/80 dark:bg-white/[0.08] border border-zinc-200/70 dark:border-white/10 text-xs font-bold cursor-pointer"
                       >
                         +
                       </button>
@@ -872,7 +958,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                         className={`flex-1 py-1 rounded-full text-[10px] font-bold font-display cursor-pointer transition ${
                           installmentsCount === n
                             ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
-                            : 'bg-white dark:bg-[#151519] text-zinc-600 dark:text-zinc-400'
+                            : 'bg-white/75 dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-400'
                         }`}
                       >
                         {n}x
@@ -880,13 +966,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-zinc-200/70 dark:bg-[#141418]">
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-zinc-900/[0.06] dark:bg-white/[0.06]">
                     <button
                       type="button"
                       onClick={() => setIsTotalInstallmentAmount(true)}
                       className={`py-1 rounded-full text-[10px] font-semibold cursor-pointer transition ${
                         isTotalInstallmentAmount
-                          ? 'bg-white dark:bg-[#1f1f26] text-zinc-900 dark:text-white shadow-2xs'
+                          ? 'bg-white/95 dark:bg-white/18 text-zinc-900 dark:text-white shadow-2xs'
                           : 'text-zinc-500'
                       }`}
                     >
@@ -897,7 +983,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                       onClick={() => setIsTotalInstallmentAmount(false)}
                       className={`py-1 rounded-full text-[10px] font-semibold cursor-pointer transition ${
                         !isTotalInstallmentAmount
-                          ? 'bg-white dark:bg-[#1f1f26] text-zinc-900 dark:text-white shadow-2xs'
+                          ? 'bg-white/95 dark:bg-white/18 text-zinc-900 dark:text-white shadow-2xs'
                           : 'text-zinc-500'
                       }`}
                     >
@@ -917,7 +1003,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
               {repeatMode === 'recurring' && (
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-0.5">
-                  Será lançado automaticamente todo dia <strong className="text-zinc-900 dark:text-zinc-200">{dayOfSelectedDate}</strong> nos próximos meses.
+                  Será lançado automaticamente todo dia{' '}
+                  <strong className="text-zinc-900 dark:text-zinc-200">{dayOfSelectedDate}</strong>{' '}
+                  nos próximos meses.
                 </p>
               )}
 
@@ -941,7 +1029,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 py-3 px-4 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 active:scale-98 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="flex-1 py-3 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white active:scale-98 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Salvar Alterações</span>
@@ -958,7 +1046,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 py-3 px-4 rounded-full active:scale-98 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950"
+                className="flex-1 py-3 px-4 rounded-full active:scale-98 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"
               >
                 {isRefundMode ? (
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -972,11 +1060,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         </form>
 
         {/* Hairline-Divided Existing Expenses List */}
-        {activeCategory.expenses && activeCategory.expenses.length > 0 && (
+        {displayedExpenses.length > 0 && (
           <div className="mt-5 pt-3.5 border-t border-zinc-200/60 dark:border-white/[0.06]">
             <div className="flex items-center justify-between mb-1.5 px-0.5">
               <h3 className="text-[10px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
-                Lançamentos · {activeCategory.expenses.length}
+                {activeCategory
+                  ? `Lançamentos · ${displayedExpenses.length}`
+                  : `Lançamentos diretos · ${displayedExpenses.length}`}
               </h3>
               <span className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium font-display tabular-nums">
                 {maskMoney(formatBRL(currentSpent), hideValues)}
@@ -984,10 +1074,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </div>
 
             <div className="divide-y divide-zinc-200/50 dark:divide-white/[0.05] max-h-40 overflow-y-auto no-scrollbar">
-              {activeCategory.expenses.slice(0, visibleExpensesLimit).map((exp: Expense) => {
+              {displayedExpenses.slice(0, visibleExpensesLimit).map((exp: Expense) => {
                 const isRefund = exp.kind === 'refund';
                 const isPositiveRow = isGoalCategory ? !isRefund : isRefund;
                 const isBeingEdited = localEditing?.expense.id === exp.id;
+                const cardObj = exp.cardId
+                  ? activeCards.find((c) => c.id === exp.cardId)
+                  : undefined;
+
                 return (
                   <div
                     key={exp.id}
@@ -1000,7 +1094,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                         startInlineEdit(exp);
                       }
                     }}
-                    className={`flex items-center justify-between py-2.5 px-1.5 -mx-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`flex items-center justify-between py-2.5 px-2 -mx-2 rounded-2xl text-xs transition cursor-pointer ${
                       isBeingEdited
                         ? 'bg-amber-50/70 dark:bg-amber-950/20'
                         : 'hover:bg-zinc-50/70 dark:hover:bg-white/[0.02]'
@@ -1024,6 +1118,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                       </p>
                       <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-display tabular-nums">
                         {formatShortBRDate(exp.date)}
+                        {cardObj ? ` · ${cardObj.name}` : ''}
                         {isRefund && !isGoalCategory ? ' · Reembolso' : ''}
                       </span>
                     </div>
@@ -1044,7 +1139,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                           if (localEditing?.expense.id === exp.id) {
                             cancelInlineEdit();
                           }
-                          onDeleteExpense(activeCategory.id, exp.id);
+                          onDeleteExpense(activeCategory ? activeCategory.id : null, exp.id);
                         }}
                         aria-label={isRefund ? 'Excluir reembolso' : 'Excluir gasto'}
                         className="p-1.5 rounded-full text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition cursor-pointer"
@@ -1055,13 +1150,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                   </div>
                 );
               })}
-              {activeCategory.expenses.length > visibleExpensesLimit && (
+              {displayedExpenses.length > visibleExpensesLimit && (
                 <button
                   type="button"
                   onClick={() => setVisibleExpensesLimit((prev) => prev + 30)}
                   className="w-full py-2 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer text-center"
                 >
-                  Mostrar mais ({activeCategory.expenses.length - visibleExpensesLimit})
+                  Mostrar mais ({displayedExpenses.length - visibleExpensesLimit})
                 </button>
               )}
             </div>
