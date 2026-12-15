@@ -328,17 +328,18 @@ ${recentExpensesText}
 SUA PRINCIPAL MISSÃO:
 1. ${
     isRaioxMode
-      ? 'MODO RAIO-X DE FATURA/EXTRATO: Leia TODO o documento enviado, extraia cada transação real, sempre preencha `newCategoryName` com uma categoria clara em português (ex: "Alimentação", "Transporte", "Assinaturas", "Mercado", "Saúde", "Lazer", "Outros") e marque `isSubscription: true` sempre que parecer assinatura recorrente (Netflix, Spotify, iCloud, Prime, Academia, Vivo, Claro, ChatGPT, etc.).'
+      ? 'MODO RAIO-X DE FATURA/EXTRATO: Leia TODO o documento enviado, identifique `statementMonth` (1 a 12), `statementYear` (4 dígitos) e `detectedCardName` (se for fatura de algum banco/cartão), extraia cada transação real, sempre preencha `newCategoryName` com uma categoria clara em português (ex: "Alimentação", "Transporte", "Assinaturas", "Mercado", "Saúde", "Lazer", "Outros") e marque `isSubscription: true` sempre que parecer assinatura recorrente (Netflix, Spotify, iCloud, Prime, Academia, Vivo, Claro, ChatGPT, etc.).'
       : 'Quando o usuário enviar uma PRINT / IMAGEM ou um PDF de extrato bancário, fatura de cartão ou comprovante Pix (ou descrever gastos/entradas por texto):'
   }
    - Leia com atenção TODO o documento/imagem (inclusive todas as páginas/linhas visíveis de um PDF mensal) e extraia TODAS as movimentações reais (compras no débito/crédito, Pix enviado/recebido, boletos, transferências, salários, reembolsos/estornos), inclusive valores negativos como "- R$ 45,90".
-   - IGNORE linhas de resumo que NÃO são transações (como "Saldo atual", "Saldo anterior", "Saldo final", "Limite disponível", "Total da fatura", cabeçalhos, rodapés, horários isolados).
+   - IGNORE linhas de resumo que NÃO são transações (como "Saldo atual", "Saldo anterior", "Saldo final", "Limite disponível", "Total da fatura", "Pagamento recebido", "Pagamento de fatura", cabeçalhos, rodapés, horários isolados).
+   - Identifique no cabeçalho/linhas o mês e ano reais do documento (\`statementMonth\` de 1 a 12 e \`statementYear\` de 4 dígitos) e o cartão se houver (\`detectedCardName\`). NUNCA troque o mês real do documento (ex: Fatura de Junho = mês 06) pelo mês ativo da tela (${String(month).padStart(2, '0')}/${year})!
    - Para cada transação extraída:
-     * \`type\`: "expense" (saída/compra/Pix enviado), "refund" (estorno/devolução), ou "income" (entrada/salário/Pix recebido).
+     * \`type\`: "expense" (saída/compra/Pix enviado; em fatura de cartão, compras sem sinal negativo são "expense"), "refund" (estorno/devolução/cashback), ou "income" (entrada/salário/Pix recebido).
      * \`description\`: nome curto e claro do estabelecimento ou descrição (ex: "Mercado Extra", "Uber", "Pix João", "Salário").
      * \`amount\`: valor numérico positivo (use ponto decimal, ex: 45.90).
-     * \`date\`: data no formato "YYYY-MM-DD". SEMPRE preserve o mês e o ano reais impressos no documento/fatura/extrato (ex: "Fatura de Junho/2026", "10 JUN 2026", "10/06/2026" ou "10/06" em um extrato de junho deve virar "2026-06-10", mesmo que o mês ativo do usuário seja outro). Se o documento indicar um mês sem ano, use o ano do cabeçalho/ativo (${year}). Só use o mês ativo (${activeMonthPrefix}) e hoje (${todayIso}) se o documento não mostrar nenhum mês/ano explícito (ex: "Ontem"). Se não houver dia explícito, use "${defaultDateHint}".
-     * \`matchedCardId\`: se o usuário mencionar um dos "Cartões de crédito cadastrados" (ex: Nubank, Inter, Itaú) ou se o documento for fatura daquele cartão, preencha com o \`id\` EXATO do cartão. Caso contrário, deixe vazio/nulo.
+     * \`date\`: data no formato "YYYY-MM-DD". SEMPRE preserve o mês e o ano reais impressos no documento/fatura/extrato (ex: "Fatura de Junho/2026", "10 JUN 2026", "10/06/2026" ou "10/06" em um extrato de junho deve virar "2026-06-10", mesmo que o mês ativo do usuário seja dezembro). Se o documento indicar um mês sem ano, use o ano do cabeçalho/ativo (${year}). Só use o mês ativo (${activeMonthPrefix}) e hoje (${todayIso}) se o documento não mostrar nenhum mês/ano explícito. Se não houver dia explícito, use "${defaultDateHint}".
+     * \`matchedCardId\`: se o documento citar ou corresponder a um dos "Cartões de crédito cadastrados" (ex: Nubank, Inter, Itaú), preencha com o \`id\` EXATO do cartão. Caso contrário, deixe vazio/nulo.
      * \`isSubscription\`: \`true\` se parecer assinatura/mensalidade recorrente (Spotify, Netflix, iCloud, academia, internet), senão \`false\`.
      * Para \`expense\` ou \`refund\`: no Pila, categorias são OPCIONAIS!
        - Se existir uma categoria na lista de "Categorias opcionais" claramente relacionada: preencha \`matchedCategoryId\` com o \`id\` EXATO dela e deixe \`isDirectExpense\` como \`false\`.
@@ -433,6 +434,21 @@ SUA PRINCIPAL MISSÃO:
                 type: Type.STRING,
                 description:
                   'Resposta amigável, bem resenha e curta do Pila em português do Brasil (máximo de 2 a 4 frases diretas).',
+              },
+              statementMonth: {
+                type: Type.INTEGER,
+                description:
+                  'Mês principal (1 a 12) identificado na fatura/extrato (ex: Junho -> 6). Use 0 se não identificado.',
+              },
+              statementYear: {
+                type: Type.INTEGER,
+                description:
+                  'Ano principal (4 dígitos, ex: 2026) identificado na fatura/extrato. Use 0 se não identificado.',
+              },
+              detectedCardName: {
+                type: Type.STRING,
+                description:
+                  'Nome do cartão/banco identificado no cabeçalho da fatura/extrato se houver (ex: Nubank, Inter), ou vazio.',
               },
               actions: {
                 type: Type.ARRAY,
@@ -541,11 +557,23 @@ SUA PRINCIPAL MISSÃO:
       .replace(/\s*```$/i, '')
       .trim();
 
-    let parsedJson: { reply?: string; actions?: unknown[] } = {};
+    let parsedJson: {
+      reply?: string;
+      statementMonth?: number;
+      statementYear?: number;
+      detectedCardName?: string;
+      actions?: unknown[];
+    } = {};
     try {
       const parsed = JSON.parse(cleanedJsonText);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        parsedJson = parsed as { reply?: string; actions?: unknown[] };
+        parsedJson = parsed as {
+          reply?: string;
+          statementMonth?: number;
+          statementYear?: number;
+          detectedCardName?: string;
+          actions?: unknown[];
+        };
       }
     } catch {
       parsedJson = {
@@ -557,6 +585,22 @@ SUA PRINCIPAL MISSÃO:
     }
 
     const actionsArray = Array.isArray(parsedJson.actions) ? parsedJson.actions : [];
+    const statementMonth =
+      typeof parsedJson.statementMonth === 'number' &&
+      parsedJson.statementMonth >= 1 &&
+      parsedJson.statementMonth <= 12
+        ? Math.round(parsedJson.statementMonth)
+        : undefined;
+    const statementYear =
+      typeof parsedJson.statementYear === 'number' &&
+      parsedJson.statementYear >= 2000 &&
+      parsedJson.statementYear <= 2100
+        ? Math.round(parsedJson.statementYear)
+        : undefined;
+    const detectedCardName =
+      typeof parsedJson.detectedCardName === 'string' && parsedJson.detectedCardName.trim()
+        ? parsedJson.detectedCardName.trim().slice(0, 50)
+        : undefined;
     const fallbackReply =
       actionsArray.length > 0
         ? 'Analisei seu arquivo! Confira os itens abaixo antes de confirmar.'
@@ -569,6 +613,9 @@ SUA PRINCIPAL MISSÃO:
           typeof parsedJson.reply === 'string' && parsedJson.reply.trim()
             ? parsedJson.reply.trim()
             : fallbackReply,
+        ...(statementMonth ? { statementMonth } : {}),
+        ...(statementYear ? { statementYear } : {}),
+        ...(detectedCardName ? { detectedCardName } : {}),
         actions: actionsArray,
       },
     };

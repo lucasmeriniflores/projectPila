@@ -17,7 +17,65 @@ export interface RaioxImportEntry {
   suggestedCategory: string;
   suggestedIcon?: string;
   categoryId?: string;
+  cardId?: string; // undefined -> use batch targetCard; '' -> cash/account; 'card-id' -> specific card
   isRecurringCandidate?: boolean;
+}
+
+export function remapDateToMonthYear(
+  dateIso: string,
+  targetMonth: number,
+  targetYear: number
+): string {
+  const safeMonth = Math.min(12, Math.max(1, Math.round(targetMonth) || 1));
+  const safeYear = Math.min(2100, Math.max(2000, Math.round(targetYear) || new Date().getFullYear()));
+  const base = (dateIso || '').split('T')[0].trim();
+  const match = /^\d{4}-\d{2}-(\d{2})$/.exec(base);
+  const rawDay = match ? parseInt(match[1], 10) : 1;
+  const maxDay = new Date(safeYear, safeMonth, 0).getDate();
+  const clampedDay = Math.max(1, Math.min(maxDay, rawDay || 1));
+  return `${safeYear}-${String(safeMonth).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+export function normalizeAiRaioxDate(
+  rawDate: unknown,
+  fallbackMonth: number,
+  fallbackYear: number,
+  statementMonth?: number | null,
+  statementYear?: number | null
+): string {
+  const str = typeof rawDate === 'string' ? rawDate.split('T')[0].trim() : '';
+  const hasValidStatementPeriod =
+    typeof statementMonth === 'number' &&
+    statementMonth >= 1 &&
+    statementMonth <= 12;
+  const effectiveYear =
+    typeof statementYear === 'number' && statementYear >= 2000 && statementYear <= 2100
+      ? statementYear
+      : fallbackYear;
+
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (!isoMatch) {
+    if (hasValidStatementPeriod) {
+      return `${effectiveYear}-${String(statementMonth).padStart(2, '0')}-01`;
+    }
+    return `${fallbackYear}-${String(fallbackMonth).padStart(2, '0')}-01`;
+  }
+
+  const parsedYear = parseInt(isoMatch[1], 10);
+  const parsedMonth = parseInt(isoMatch[2], 10);
+  const parsedDay = isoMatch[3];
+
+  // Guard against AI leaking the currently viewed month (e.g. December) into a June statement
+  if (
+    hasValidStatementPeriod &&
+    statementMonth !== fallbackMonth &&
+    parsedMonth === fallbackMonth &&
+    parsedYear === fallbackYear
+  ) {
+    return remapDateToMonthYear(`${effectiveYear}-${String(statementMonth).padStart(2, '0')}-${parsedDay}`, statementMonth!, effectiveYear);
+  }
+
+  return `${isoMatch[1]}-${isoMatch[2]}-${parsedDay}`;
 }
 
 export interface RaioxTargetMonthSummary {
@@ -77,7 +135,9 @@ export interface ApplyRaioxImportOptions {
   months: Record<string, MonthData>;
   items: RaioxImportEntry[];
   sourceCategories: Category[];
+  creditCards?: CreditCard[];
   targetCard?: CreditCard;
+  forcedInvoiceMonthKey?: string;
   fallbackMonth: number;
   fallbackYear: number;
   nowTs?: number;
@@ -91,7 +151,9 @@ export function applyRaioxItemsToMonths({
   months,
   items,
   sourceCategories,
+  creditCards = [],
   targetCard,
+  forcedInvoiceMonthKey,
   fallbackMonth,
   fallbackYear,
   nowTs = Date.now(),
@@ -103,6 +165,14 @@ export function applyRaioxItemsToMonths({
   const selected = items.filter((item) => item.selected && item.amount > 0);
   if (selected.length === 0) {
     return { months, importedCount: 0, targetMonths: [] };
+  }
+
+  const cardsById = new Map<string, CreditCard>();
+  for (const c of creditCards) {
+    cardsById.set(c.id, c);
+  }
+  if (targetCard) {
+    cardsById.set(targetCard.id, targetCard);
   }
 
   const sourceCategoryById = new Map<string, Category>();
@@ -180,8 +250,15 @@ export function applyRaioxItemsToMonths({
         continue;
       }
 
-      const invoiceMonthKey = targetCard
-        ? computeInvoiceMonthKey(safeDate, targetCard.closingDay)
+      const resolvedCard =
+        item.cardId !== undefined
+          ? item.cardId
+            ? cardsById.get(item.cardId)
+            : undefined
+          : targetCard;
+
+      const invoiceMonthKey = resolvedCard
+        ? forcedInvoiceMonthKey || computeInvoiceMonthKey(safeDate, resolvedCard.closingDay)
         : undefined;
 
       const newExp: Expense = {
@@ -191,7 +268,7 @@ export function applyRaioxItemsToMonths({
         date: safeDate,
         createdAt: ts,
         ...(item.type === 'refund' ? { kind: 'refund' as const } : {}),
-        ...(targetCard ? { cardId: targetCard.id } : {}),
+        ...(resolvedCard ? { cardId: resolvedCard.id } : {}),
         ...(invoiceMonthKey ? { invoiceMonthKey } : {}),
       };
 

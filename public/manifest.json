@@ -3,7 +3,7 @@
   "name": "Pila",
   "short_name": "Pila",
   "description": "Pila - Controle financeiro mensal pessoal e minimalista com funcionamento 100% offline.",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

@@ -614,6 +614,56 @@ test('goal (Cofrinho) categories track savings without inflating totalSpent and 
   assert.equal(cumulative, 1300);
 });
 
+test('calculateCumulativeGoalSaved includes pre-existing goalInitialAmount without double-counting or draining month income', () => {
+  const m10: MonthData = {
+    month: 10,
+    year: 2026,
+    income: 3000,
+    categories: [
+      {
+        id: 'g-viagem',
+        name: 'Viagem',
+        budgeted: 300,
+        kind: 'goal',
+        goalTarget: 5000,
+        goalInitialAmount: 500,
+        icon: 'piggy-bank',
+        expenses: [
+          { id: 'dep1', amount: 250, description: 'Aporte out', date: '2026-10-12', createdAt: 1 },
+        ],
+      },
+    ],
+    updatedAt: '',
+  };
+
+  // Current month summary must NOT subtract the pre-existing 500 from October's income
+  const summaryOct = calculateMonthSummary(m10);
+  assert.equal(summaryOct.totalSavedGoals, 250);
+  assert.equal(summaryOct.totalRemaining, 2750);
+
+  // Cumulative saved equals initial 500 + deposit 250 = 750
+  assert.equal(
+    calculateCumulativeGoalSaved({ '2026-10': m10 }, 'Viagem', 10, 2026),
+    750
+  );
+
+  // Copying to November keeps goalInitialAmount=500, must NOT double count 500+500
+  const m11 = copyCategoriesFromPreviousMonth(m10, 11, 2026);
+  m11.categories[0].expenses.push({
+    id: 'w1',
+    amount: 100,
+    kind: 'refund',
+    description: 'Resgate',
+    date: '2026-11-05',
+    createdAt: 2,
+  });
+
+  assert.equal(
+    calculateCumulativeGoalSaved({ '2026-10': m10, '2026-11': m11 }, 'Viagem', 11, 2026),
+    650
+  );
+});
+
 test('applyInstallmentsAcrossMonths splits total cleanly across consecutive months and rolls years', () => {
   const months: Record<string, MonthData> = {
     '2026-11': {

@@ -20,6 +20,7 @@ interface CategoryModalProps {
     color: string;
     kind?: CategoryKind;
     goalTarget?: number;
+    goalInitialAmount?: number;
   }) => void;
   onDelete?: (categoryId: string) => void;
   animationsEnabled?: boolean;
@@ -47,6 +48,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
   const [name, setName] = useState('');
   const [budgetedStr, setBudgetedStr] = useState('');
   const [goalTargetStr, setGoalTargetStr] = useState('');
+  const [goalInitialStr, setGoalInitialStr] = useState('');
   const [icon, setIcon] = useState('tag');
   const [error, setError] = useState('');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -57,10 +59,15 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
         lockedKind || (category?.kind === 'goal' ? 'goal' : 'budget');
       setKind(nextKind);
       setName(category ? category.name : '');
-      setBudgetedStr(category ? String(category.budgeted) : '');
+      setBudgetedStr(category && category.budgeted > 0 ? String(category.budgeted) : '');
       setGoalTargetStr(
         category && category.goalTarget && category.goalTarget > 0
           ? String(category.goalTarget)
+          : ''
+      );
+      setGoalInitialStr(
+        category && category.goalInitialAmount && category.goalInitialAmount > 0
+          ? String(category.goalInitialAmount)
           : ''
       );
       setIcon(category ? category.icon : nextKind === 'goal' ? 'piggy-bank' : 'tag');
@@ -109,6 +116,12 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
       return;
     }
 
+    const parsedInitial = goalInitialStr.trim() ? parseBRL(goalInitialStr) : 0;
+    if (parsedInitial < 0) {
+      setError('O valor já guardado não pode ser negativo.');
+      return;
+    }
+
     handleClose(() => {
       onSave({
         name: cleanName,
@@ -117,6 +130,9 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
         color: isGoal ? '#ffffff' : '#71717a',
         kind,
         ...(isGoal && parsedTarget > 0 ? { goalTarget: parsedTarget } : { goalTarget: undefined }),
+        ...(isGoal && parsedInitial > 0
+          ? { goalInitialAmount: parsedInitial }
+          : { goalInitialAmount: undefined }),
       });
     });
   };
@@ -248,10 +264,71 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
             </div>
 
             {isGoal && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="cat-goal-target"
+                      className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5"
+                    >
+                      Objetivo final (opcional)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs font-semibold font-display">
+                        R$
+                      </span>
+                      <input
+                        id="cat-goal-target"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="Ex: 5000,00"
+                        value={goalTargetStr}
+                        onChange={(e) => {
+                          setGoalTargetStr(e.target.value);
+                          setError('');
+                        }}
+                        className="w-full pl-10 pr-3.5 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition font-display tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cat-goal-initial"
+                      className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5"
+                    >
+                      Já tenho guardado (opcional)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs font-semibold font-display">
+                        R$
+                      </span>
+                      <input
+                        id="cat-goal-initial"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="Ex: 500,00"
+                        value={goalInitialStr}
+                        onChange={(e) => {
+                          setGoalInitialStr(e.target.value);
+                          setError('');
+                        }}
+                        className="w-full pl-10 pr-3.5 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition font-display tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-0.5 leading-snug">
+                  O valor inicial já conta na meta e não desconta do saldo livre deste mês.
+                </p>
+              </div>
+            )}
+
+            {isGoal && (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
                   <label htmlFor="cat-budget" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                    Meta mensal de aporte
+                    Meta mensal de aporte (opcional)
                   </label>
                   {inputReaction.level > 0 && (
                     <span
@@ -305,31 +382,6 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
                       ariaLabel={`Pila reagindo ao valor: ${inputReaction.label}`}
                     />
                   </div>
-                </div>
-              </div>
-            )}
-
-            {isGoal && (
-              <div>
-                <label htmlFor="cat-goal-target" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5 px-0.5">
-                  Objetivo final (opcional)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs font-semibold font-display">
-                    R$
-                  </span>
-                  <input
-                    id="cat-goal-target"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Ex: 5000,00"
-                    value={goalTargetStr}
-                    onChange={(e) => {
-                      setGoalTargetStr(e.target.value);
-                      setError('');
-                    }}
-                    className="w-full pl-10 pr-3.5 h-11 rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-zinc-200/75 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition font-display tabular-nums"
-                  />
                 </div>
               </div>
             )}

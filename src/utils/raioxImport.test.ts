@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   applyRaioxItemsToMonths,
   formatRaioxImportFeedback,
+  normalizeAiRaioxDate,
+  remapDateToMonthYear,
   summarizeRaioxTargetMonths,
   RaioxImportEntry,
 } from './raioxImport';
@@ -183,4 +185,90 @@ test('handles mixed-month statements and summarizes target months chronologicall
     formatRaioxImportFeedback(2, summary),
     '2 lançamentos importados para Junho de 2026 e Julho de 2026!'
   );
+});
+
+test('supports individual per-item cardId overrides and forcedInvoiceMonthKey for June statements', () => {
+  const nubank = {
+    id: 'card-nubank',
+    name: 'Nubank',
+    limit: 5000,
+    closingDay: 15,
+    dueDay: 22,
+    color: 'violet' as const,
+  };
+  const inter = {
+    id: 'card-inter',
+    name: 'Inter',
+    limit: 3000,
+    closingDay: 10,
+    dueDay: 17,
+    color: 'amber' as const,
+  };
+
+  const result = applyRaioxItemsToMonths({
+    months: {},
+    items: [
+      {
+        id: 'rx-1',
+        selected: true,
+        type: 'expense',
+        description: 'Uber',
+        amount: 32.5,
+        date: '2026-06-20',
+        suggestedCategory: 'Transporte',
+        cardId: 'card-inter', // Individual card override
+      },
+      {
+        id: 'rx-2',
+        selected: true,
+        type: 'expense',
+        description: 'Padaria Pix',
+        amount: 18.0,
+        date: '2026-06-21',
+        suggestedCategory: 'Alimentação',
+        cardId: '', // Explicit cash/account override even with targetCard set
+      },
+      {
+        id: 'rx-3',
+        selected: true,
+        type: 'expense',
+        description: 'Netflix',
+        amount: 55.9,
+        date: '2026-06-22',
+        suggestedCategory: 'Assinaturas',
+        // cardId undefined -> falls back to targetCard (Nubank)
+      },
+    ],
+    sourceCategories: [],
+    creditCards: [nubank, inter],
+    targetCard: nubank,
+    forcedInvoiceMonthKey: '2026-06',
+    fallbackMonth: 12,
+    fallbackYear: 2026,
+    nowTs: 1700000000000,
+  });
+
+  assert.equal(result.months['2026-12'], undefined);
+  const juneDirect = result.months['2026-06']?.directExpenses || [];
+  assert.equal(juneDirect.length, 3);
+
+  const byDesc = new Map(juneDirect.map((e) => [e.description, e]));
+  assert.equal(byDesc.get('Uber')?.cardId, 'card-inter');
+  assert.equal(byDesc.get('Uber')?.invoiceMonthKey, '2026-06');
+
+  assert.equal(byDesc.get('Padaria Pix')?.cardId, undefined);
+  assert.equal(byDesc.get('Padaria Pix')?.invoiceMonthKey, undefined);
+
+  assert.equal(byDesc.get('Netflix')?.cardId, 'card-nubank');
+  assert.equal(byDesc.get('Netflix')?.invoiceMonthKey, '2026-06');
+});
+
+test('remapDateToMonthYear clamps month-end days and normalizeAiRaioxDate prevents active month leaks', () => {
+  assert.equal(remapDateToMonthYear('2026-12-31', 6, 2026), '2026-06-30');
+  assert.equal(remapDateToMonthYear('2026-01-29', 2, 2026), '2026-02-28');
+
+  // Guard against Gemini leaking active December (12) on a June (6) statement
+  assert.equal(normalizeAiRaioxDate('2026-12-14', 12, 2026, 6, 2026), '2026-06-14');
+  assert.equal(normalizeAiRaioxDate('', 12, 2026, 6, 2026), '2026-06-01');
+  assert.equal(normalizeAiRaioxDate('2026-06-18', 12, 2026, 6, 2026), '2026-06-18');
 });

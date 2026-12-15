@@ -57,6 +57,9 @@ function compactCategory(cat: Category): Category {
   if (cat.kind && cat.kind !== 'budget') clean.kind = cat.kind;
   else if (cat.kind === 'budget') clean.kind = 'budget';
   if (cat.goalTarget !== undefined && cat.goalTarget > 0) clean.goalTarget = cat.goalTarget;
+  if (cat.goalInitialAmount !== undefined && cat.goalInitialAmount > 0) {
+    clean.goalInitialAmount = cat.goalInitialAmount;
+  }
   return clean;
 }
 

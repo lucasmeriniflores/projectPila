@@ -959,11 +959,16 @@ export default function App() {
     color: string;
     kind?: CategoryKind;
     goalTarget?: number;
+    goalInitialAmount?: number;
   }) => {
     const normalizedKind: CategoryKind = catData.kind === 'goal' ? 'goal' : 'budget';
     const cleanGoalTarget =
       normalizedKind === 'goal' && catData.goalTarget && catData.goalTarget > 0
         ? catData.goalTarget
+        : undefined;
+    const cleanGoalInitialAmount =
+      normalizedKind === 'goal' && catData.goalInitialAmount && catData.goalInitialAmount > 0
+        ? catData.goalInitialAmount
         : undefined;
 
     updateCurrentMonthData((prev) => {
@@ -985,6 +990,11 @@ export default function App() {
           } else {
             delete nextCat.goalTarget;
           }
+          if (cleanGoalInitialAmount !== undefined) {
+            nextCat.goalInitialAmount = cleanGoalInitialAmount;
+          } else {
+            delete nextCat.goalInitialAmount;
+          }
           return nextCat;
         });
         return { ...prev, categories: updatedCats };
@@ -998,6 +1008,9 @@ export default function App() {
           color: catData.color,
           kind: normalizedKind,
           ...(cleanGoalTarget !== undefined ? { goalTarget: cleanGoalTarget } : {}),
+          ...(cleanGoalInitialAmount !== undefined
+            ? { goalInitialAmount: cleanGoalInitialAmount }
+            : {}),
           expenses: [],
         };
         return { ...prev, categories: [...existingCats, newCat] };
@@ -2137,7 +2150,7 @@ export default function App() {
   };
 
   const handleImportRaioxItems = useCallback(
-    (items: RaioxImportItem[], targetCardId?: string) => {
+    (items: RaioxImportItem[], targetCardId?: string, forcedInvoiceMonthKey?: string) => {
       const selected = items.filter((item) => item.selected && item.amount > 0);
       if (selected.length === 0) return;
 
@@ -2151,7 +2164,9 @@ export default function App() {
           months: prev.months,
           items: selected,
           sourceCategories,
+          creditCards: cards,
           targetCard,
+          forcedInvoiceMonthKey,
           fallbackMonth: currentMonth,
           fallbackYear: currentYear,
           nowTs,
@@ -2799,21 +2814,6 @@ export default function App() {
           )}
           </motion.div>
         </AnimatePresence>
-
-        {/* Rodapé do App */}
-        <footer className="mt-8 mb-1 text-center">
-          <p className="text-[11px] text-zinc-400 dark:text-zinc-500 font-sans">
-            Desenvolvido por{' '}
-            <a
-              href="https://www.instagram.com/nevascaaw/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white font-medium transition-colors hover:underline"
-            >
-              @nevascaaw
-            </a>
-          </p>
-        </footer>
       </main>
       </div>
 

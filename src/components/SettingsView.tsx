@@ -444,9 +444,22 @@ const SettingsViewComponent: React.FC<SettingsViewProps> = ({
           </div>
         )}
 
-        <p className="text-center text-[10px] text-zinc-400 dark:text-zinc-600 font-mono tracking-wider select-none">
-          {APP_VERSION_FULL}
-        </p>
+        <div className="pt-1 text-center space-y-1 select-none">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-sans">
+            Desenvolvido por{' '}
+            <a
+              href="https://www.instagram.com/nevascaaw/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white font-medium transition-colors hover:underline"
+            >
+              @nevascaaw
+            </a>
+          </p>
+          <p className="text-[10px] text-zinc-400 dark:text-zinc-600 font-mono tracking-wider">
+            {APP_VERSION_FULL}
+          </p>
+        </div>
       </div>
     </div>
   );

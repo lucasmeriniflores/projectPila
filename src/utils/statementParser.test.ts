@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analyzeStatementLines,
+  detectStatementPeriodFromLines,
+  detectStatementPeriodFromText,
   parseCSVContent,
   parseOFXContent,
 } from './statementParser';
@@ -88,5 +90,41 @@ test('parseCSVContent keeps explicit salary or Pix recebido as income even when 
   assert.equal(lines[0].type, 'income');
   assert.equal(lines[1].type, 'expense');
   assert.equal(lines[2].type, 'income');
+});
+
+test('parseCSVContent parses Portuguese textual dates like 10 JUN and 10 de junho de 2026', () => {
+  const csv = [
+    'Fatura de Junho de 2026',
+    'Data;Descrição;Valor',
+    '10 JUN;Uber *Centro;29,80',
+    '14/jun;Spotify Brasil;21,90',
+    '18 de junho de 2026;Mercado Extra;140,00',
+  ].join('\n');
+
+  const lines = parseCSVContent(csv, {
+    fallbackYear: 2026,
+    assumeCardInvoiceWhenUnsigned: true,
+  });
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0].date, '2026-06-10');
+  assert.equal(lines[1].date, '2026-06-14');
+  assert.equal(lines[2].date, '2026-06-18');
+  assert.deepEqual(detectStatementPeriodFromLines(lines), { month: 6, year: 2026 });
+});
+
+test('detectStatementPeriodFromText extracts month and year from headers and filenames', () => {
+  assert.deepEqual(detectStatementPeriodFromText('Fatura de Junho de 2026 - Nubank'), {
+    month: 6,
+    year: 2026,
+  });
+  assert.deepEqual(detectStatementPeriodFromText('Extrato 06/2026 Inter.pdf', 2025), {
+    month: 6,
+    year: 2026,
+  });
+  assert.deepEqual(detectStatementPeriodFromText('fatura_jul_2025.png', 2026), {
+    month: 7,
+    year: 2025,
+  });
+  assert.equal(detectStatementPeriodFromText('Apenas compras avulsas', 2026), null);
 });
 

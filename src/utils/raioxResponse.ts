@@ -2,6 +2,9 @@ export interface ParsedRaioxApiResponse {
   ok: boolean;
   data?: {
     reply?: string;
+    statementMonth?: number;
+    statementYear?: number;
+    detectedCardName?: string;
     actions?: unknown[];
     error?: string;
     errorCode?: string;
@@ -30,6 +33,9 @@ export function parseRaioxApiResponse(
     try {
       const parsed = JSON.parse(trimmed) as {
         reply?: string;
+        statementMonth?: number;
+        statementYear?: number;
+        detectedCardName?: string;
         actions?: unknown[];
         error?: string;
         errorCode?: string;

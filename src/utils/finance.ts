@@ -393,6 +393,7 @@ export function copyCategoriesFromPreviousMonth(
     color: c.color,
     ...(c.kind ? { kind: c.kind } : {}),
     ...(c.goalTarget !== undefined ? { goalTarget: c.goalTarget } : {}),
+    ...(c.goalInitialAmount !== undefined ? { goalInitialAmount: c.goalInitialAmount } : {}),
     expenses: [], // Reset expenses for new month
   }));
 
@@ -1054,21 +1055,27 @@ export function calculateCumulativeGoalSaved(
 ): number {
   const targetName = categoryName.trim().toLowerCase();
   const limitSerial = upToYear * 12 + upToMonth;
-  let total = 0;
+  let depositsTotal = 0;
+  let latestInitialAmount = 0;
 
-  for (const monthData of Object.values(months || {})) {
-    const serial = monthData.year * 12 + monthData.month;
-    if (serial > limitSerial) continue;
+  const sortedMonths = Object.values(months || {})
+    .filter((m) => m.year * 12 + m.month <= limitSerial)
+    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+
+  for (const monthData of sortedMonths) {
     for (const cat of monthData.categories || []) {
       if (cat.kind === 'goal' && cat.name.trim().toLowerCase() === targetName) {
+        if (cat.goalInitialAmount !== undefined) {
+          latestInitialAmount = Math.max(0, Number(cat.goalInitialAmount) || 0);
+        }
         for (const exp of cat.expenses || []) {
-          total += getExpenseSignedAmount(exp);
+          depositsTotal += getExpenseSignedAmount(exp);
         }
       }
     }
   }
 
-  return Math.max(0, total);
+  return Math.max(0, latestInitialAmount + depositsTotal);
 }
 
 export interface InstallmentGenerationOptions {

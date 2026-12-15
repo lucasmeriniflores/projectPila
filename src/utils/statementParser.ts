@@ -108,6 +108,39 @@ export function classifyMerchantDescription(description: string): {
   };
 }
 
+const PT_MONTH_MAP: Record<string, number> = {
+  jan: 1,
+  janeiro: 1,
+  fev: 2,
+  fevereiro: 2,
+  mar: 3,
+  marco: 3,
+  'março': 3,
+  abr: 4,
+  abril: 4,
+  mai: 5,
+  maio: 5,
+  jun: 6,
+  junho: 6,
+  jul: 7,
+  julho: 7,
+  ago: 8,
+  agosto: 8,
+  set: 9,
+  setembro: 9,
+  out: 10,
+  outubro: 10,
+  nov: 11,
+  novembro: 11,
+  dez: 12,
+  dezembro: 12,
+};
+
+function parsePtMonthToken(token: string): number | null {
+  const clean = (token || '').trim().toLowerCase();
+  return PT_MONTH_MAP[clean] ?? null;
+}
+
 function normalizeStatementDate(raw: string, fallbackYear: number = new Date().getFullYear()): string | null {
   const clean = (raw || '').trim();
   // OFX YYYYMMDD...
@@ -128,7 +161,88 @@ function normalizeStatementDate(raw: string, fallbackYear: number = new Date().g
   if (brShort) {
     return `${fallbackYear}-${brShort[2].padStart(2, '0')}-${brShort[1].padStart(2, '0')}`;
   }
+  // Portuguese textual dates: "10 JUN", "10 JUN 2026", "10/jun", "10 de junho de 2026"
+  const ptTextMatch = /^(\d{1,2})(?:\s*(?:de|\/|-|\s)\s*)([a-zç]+)(?:\s*(?:de|\/|-|\s)\s*(\d{2,4}))?/i.exec(clean);
+  if (ptTextMatch) {
+    const monthNum = parsePtMonthToken(ptTextMatch[2]);
+    if (monthNum) {
+      const dayNum = Math.max(1, Math.min(31, parseInt(ptTextMatch[1], 10) || 1));
+      const rawYear = ptTextMatch[3];
+      const y = rawYear
+        ? rawYear.length === 2
+          ? `20${rawYear}`
+          : rawYear
+        : String(fallbackYear);
+      return `${y}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    }
+  }
   return null;
+}
+
+export function detectStatementPeriodFromText(
+  text: string,
+  fallbackYear: number = new Date().getFullYear()
+): { month: number; year: number } | null {
+  const clean = (text || '').replace(/_/g, ' ').trim();
+  if (!clean) return null;
+
+  const monthNamesPattern = Object.keys(PT_MONTH_MAP).join('|');
+  const namedMonthRegex = new RegExp(
+    `\\b(${monthNamesPattern})\\b(?:\\s*(?:de|\\/|-)\\s*(20\\d{2}|\\d{2}))?`,
+    'i'
+  );
+  const yearFallbackMatch = /(?<![.,\d])\b(20\d{2})\b(?![.,]\d)/.exec(clean);
+  const resolvedYearFromText = yearFallbackMatch ? parseInt(yearFallbackMatch[1], 10) : fallbackYear;
+
+  const namedMatch = namedMonthRegex.exec(clean);
+  if (namedMatch) {
+    const monthNum = parsePtMonthToken(namedMatch[1]);
+    if (monthNum) {
+      const rawY = namedMatch[2];
+      const yearNum = rawY
+        ? rawY.length === 2
+          ? 2000 + parseInt(rawY, 10)
+          : parseInt(rawY, 10)
+        : resolvedYearFromText;
+      return { month: monthNum, year: yearNum };
+    }
+  }
+
+  const numericMonthYear = /\b(0?[1-9]|1[0-2])[/-](20\d{2})\b/.exec(clean);
+  if (numericMonthYear) {
+    return {
+      month: parseInt(numericMonthYear[1], 10),
+      year: parseInt(numericMonthYear[2], 10),
+    };
+  }
+
+  return null;
+}
+
+export function detectStatementPeriodFromLines(
+  lines: Array<Pick<StatementRawLine, 'date'>>
+): { month: number; year: number } | null {
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    const match = /^(\d{4})-(\d{2})-\d{2}/.exec((line.date || '').trim());
+    if (!match) continue;
+    const key = `${match[1]}-${match[2]}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  if (counts.size === 0) return null;
+  let bestKey = '';
+  let bestCount = -1;
+  for (const [key, count] of counts.entries()) {
+    if (count > bestCount || (count === bestCount && key > bestKey)) {
+      bestKey = key;
+      bestCount = count;
+    }
+  }
+  const [yStr, mStr] = bestKey.split('-');
+  const year = parseInt(yStr || '', 10);
+  const month = parseInt(mStr || '', 10);
+  if (!year || !month) return null;
+  return { month, year };
 }
 
 function parseStatementNumericValue(raw: string): { value: number; isNegative: boolean } | null {

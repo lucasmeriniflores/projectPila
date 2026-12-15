@@ -44,6 +44,7 @@ export interface Category {
   color?: string;
   kind?: CategoryKind;
   goalTarget?: number;
+  goalInitialAmount?: number;
   expenses: Expense[];
 }
 

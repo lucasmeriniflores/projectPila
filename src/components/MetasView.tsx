@@ -111,6 +111,8 @@ const CofrinhoCard: React.FC<{
                 {cat.budgeted > 0
                   ? `Reserva mensal: ${maskMoney(formatBRL(cat.budgeted), hideValues)}`
                   : 'Reserva flexível'}
+                {(cat.goalInitialAmount || 0) > 0 &&
+                  ` · Já tinha ${maskMoney(formatBRL(cat.goalInitialAmount!), hideValues)}`}
                 {currentMonthSaved > 0 &&
                   ` · +${maskMoney(formatBRL(animatedMonthSaved), hideValues)} neste mês`}
               </p>
